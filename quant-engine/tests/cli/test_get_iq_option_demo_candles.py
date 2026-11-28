@@ -178,3 +178,24 @@ def test_writes_iq_option_error_to_stderr(
             "message": "IQ Option demo authentication failed",
         },
     }
+
+def test_returns_native_m5_candles_for_the_chart() -> None:
+    # A.6: the M5 chart reads M5 candles directly (same source as the engine).
+    provider = FakeIqOptionMarketDataProvider((create_candle(),))
+
+    payload = get_iq_option_demo_candles.get_iq_option_demo_candles(
+        symbol="GBPUSD-OTC", timeframe="5m", limit=60, provider=provider
+    )
+
+    assert payload["timeframe"] == "5m"
+    assert provider.requests == [("GBPUSD-OTC", "5m", 60)]
+
+
+def test_still_rejects_timeframes_without_a_strategy() -> None:
+    with pytest.raises(ValueError):
+        get_iq_option_demo_candles.get_iq_option_demo_candles(
+            symbol="GBPUSD-OTC",
+            timeframe="15m",
+            limit=60,
+            provider=FakeIqOptionMarketDataProvider((create_candle(),)),
+        )

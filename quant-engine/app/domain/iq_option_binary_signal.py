@@ -29,6 +29,10 @@ class IqOptionBinarySignal:
     atr: float | None
     action: TradeAction
     reasons: tuple[str, ...]
+    # A.5 diagnostics (do not change any rule): why a WAIT happened.
+    # DATA | TEMPORAL | STRATEGY_FILTER, and the id of the rule that failed.
+    wait_category: str | None = None
+    failed_condition: str | None = None
 
     def __post_init__(self) -> None:
         if not self.symbol.strip():

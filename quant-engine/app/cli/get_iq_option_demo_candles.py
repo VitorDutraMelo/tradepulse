@@ -19,7 +19,8 @@ SUPPORTED_OTC_SYMBOLS = (
     "AUDCAD-OTC",
 )
 
-SUPPORTED_TIMEFRAMES = ("1m",)
+# A.6: native M5 so the chart shows the same candles as the M5 engine (N.17).
+SUPPORTED_TIMEFRAMES = ("1m", "5m")
 
 
 class JsonArgumentParser(argparse.ArgumentParser):

@@ -75,6 +75,11 @@ def signal_to_payload(
             ),
         },
         "reasons": list(signal.reasons),
+        # A.5: same diagnostic vocabulary as the M5 engine (null for CALL/PUT).
+        "waitCategory": signal.wait_category,
+        "failedConditions": (
+            [signal.failed_condition] if signal.failed_condition is not None else []
+        ),
         "disclaimer": (
             "Technical reference only. No IQ Option order was sent. "
             "CALL, PUT and WAIT are not profit guarantees or probabilities. "

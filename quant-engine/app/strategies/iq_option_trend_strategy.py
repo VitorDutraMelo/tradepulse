@@ -115,6 +115,8 @@ class IqOptionTrendStrategy:
 
         if not candles:
             return self._wait(
+                wait_category="DATA",
+                failed_condition="M1_NO_CANDLES",
                 symbol=symbol,
                 timeframe=normalized_timeframe,
                 source=source,
@@ -141,6 +143,8 @@ class IqOptionTrendStrategy:
 
         if len(candles) < self.required_candles:
             return self._wait(
+                wait_category="DATA",
+                failed_condition="M1_HISTORY_TOO_SHORT",
                 symbol=symbol,
                 timeframe=normalized_timeframe,
                 source=source,
@@ -189,6 +193,8 @@ class IqOptionTrendStrategy:
 
         if candle_age_seconds > max_candle_age_seconds:
             return self._wait(
+                wait_category="TEMPORAL",
+                failed_condition="M1_CANDLE_TOO_OLD",
                 symbol=symbol,
                 timeframe=normalized_timeframe,
                 source=source,
@@ -204,6 +210,8 @@ class IqOptionTrendStrategy:
 
         if ema_atr_ratio < self.minimum_ema_atr_ratio:
             return self._wait(
+                wait_category="STRATEGY_FILTER",
+                failed_condition="EMA_SEPARATION_BELOW_MINIMUM",
                 symbol=symbol,
                 timeframe=normalized_timeframe,
                 source=source,
@@ -221,6 +229,8 @@ class IqOptionTrendStrategy:
 
         if adx < self.minimum_adx:
             return self._wait(
+                wait_category="STRATEGY_FILTER",
+                failed_condition="ADX_BELOW_MINIMUM",
                 symbol=symbol,
                 timeframe=normalized_timeframe,
                 source=source,
@@ -237,6 +247,8 @@ class IqOptionTrendStrategy:
         if fast_ema > slow_ema:
             if not self.call_rsi_minimum <= rsi <= self.call_rsi_maximum:
                 return self._wait(
+                wait_category="STRATEGY_FILTER",
+                failed_condition="RSI_OUTSIDE_CALL_RANGE",
                     symbol=symbol,
                     timeframe=normalized_timeframe,
                     source=source,
@@ -277,6 +289,8 @@ class IqOptionTrendStrategy:
 
         if not self.put_rsi_minimum <= rsi <= self.put_rsi_maximum:
             return self._wait(
+                wait_category="STRATEGY_FILTER",
+                failed_condition="RSI_OUTSIDE_PUT_RANGE",
                 symbol=symbol,
                 timeframe=normalized_timeframe,
                 source=source,
@@ -338,6 +352,8 @@ class IqOptionTrendStrategy:
         source: str,
         analysis_at: datetime,
         reasons: tuple[str, ...],
+        wait_category: str,
+        failed_condition: str,
         latest_candle: Candle | None = None,
         last_candle_close_time: datetime | None = None,
         candle_age_seconds: float | None = None,
@@ -371,6 +387,8 @@ class IqOptionTrendStrategy:
             atr=atr,
             action=TradeAction.WAIT,
             reasons=reasons,
+            wait_category=wait_category,
+            failed_condition=failed_condition,
         )
 
     @staticmethod
