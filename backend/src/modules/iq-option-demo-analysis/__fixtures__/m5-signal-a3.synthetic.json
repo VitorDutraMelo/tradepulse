@@ -1,0 +1,209 @@
+{
+  "source": "iq_option_demo",
+  "venue": "iq",
+  "accountMode": "PRACTICE",
+  "symbol": "GBPUSD-OTC",
+  "timeframe": "5m",
+  "state": "UPDATED",
+  "latestClosedCandle": {
+    "timestamp": "2026-11-28T11:55:00+00:00",
+    "open": 1.2790281163163177,
+    "high": 1.2792515086571299,
+    "low": 1.2787502312660166,
+    "close": 1.2790691596774906,
+    "volume": 0.0,
+    "closed": true,
+    "closeTime": "2026-11-28T12:00:00+00:00"
+  },
+  "expectedLatestCloseTime": "2026-11-28T12:00:00+00:00",
+  "indicators": {
+    "ema200": 1.2772340043791142,
+    "rsi14": 47.99241200829164,
+    "macd": 0.0002916262895547028,
+    "macdSignal": 0.0004928855065985223,
+    "macdHistogram": -0.00020125921704381951,
+    "previousMacdHistogram": -0.00017548846379462175,
+    "adx14": 23.786047568372464,
+    "atr14": 0.0006834917612793483
+  },
+  "indicatorQuality": {
+    "ema200WindowCandles": 999,
+    "ema200SeedWeight": 0.00033881152307339396,
+    "ema200Convergence": "CONVERGED",
+    "ema200ConvergedMaxSeedWeight": 0.01
+  },
+  "dataQuality": {
+    "requiredClosedCandles": 250,
+    "requestedClosedCandles": 999,
+    "receivedClosedCandles": 999,
+    "candlesContiguous": true,
+    "contiguousTrailingCandles": 999,
+    "analysisWindowCandles": 999,
+    "gapCount": 0,
+    "missingCandlesInGaps": 0,
+    "gaps": []
+  },
+  "decision": {
+    "action": "WAIT",
+    "actionBlock": "EXPERIMENTAL_ENGINE_ACTION_FIXED_TO_WAIT",
+    "candidateAction": "WAIT",
+    "actionability": "NO_CANDIDATE",
+    "waitCategory": "STRATEGY_FILTER",
+    "failedConditions": [
+      "RSI_OUTSIDE_CALL_RANGE",
+      "MACD_NOT_ABOVE_SIGNAL",
+      "MACD_HISTOGRAM_NOT_POSITIVE",
+      "MACD_HISTOGRAM_NOT_RISING"
+    ],
+    "theoreticalEntryTime": "2026-11-28T12:00:00+00:00",
+    "theoreticalExpirationTime": "2026-11-28T12:05:00+00:00",
+    "reasons": [
+      "RSI 14 is 47.99; CALL requires 55.00 to 68.00.",
+      "MACD CALL confirmation failed: line, histogram and momentum must all be positive."
+    ],
+    "m5CandidateAction": "WAIT"
+  },
+  "timing": {
+    "clockSource": "application_utc_clock",
+    "iqCandleAvailabilityAt": null,
+    "iqCandleAvailabilityMeasurement": "NOT_AVAILABLE_FROM_IQ_OPTION_API",
+    "sourceCandleCloseTime": "2026-11-28T12:00:00+00:00",
+    "observedClosedCandleAgeSeconds": 2.0,
+    "python": {
+      "analysisStartedAt": "2026-11-28T12:00:02+00:00",
+      "providerCallStartedAt": "2026-11-28T12:00:02+00:00",
+      "providerCallCompletedAt": "2026-11-28T12:00:02+00:00",
+      "payloadBuiltAt": "2026-11-28T12:00:02+00:00",
+      "providerCallDurationMs": 0.0,
+      "payloadProcessingDurationMs": 0.0,
+      "totalDurationMs": 0.0,
+      "providerCallScope": "IQ Option connection, candle retrieval and provider parsing"
+    }
+  },
+  "contextM15": {
+    "state": "UPDATED",
+    "trend": "NEUTRAL",
+    "timeframe": "15m",
+    "latestClosedCandle": {
+      "timestamp": "2026-11-28T11:45:00+00:00",
+      "open": 1.2874401492487222,
+      "high": 1.288021039446996,
+      "low": 1.287433819854344,
+      "close": 1.287744658168555,
+      "volume": 0.0,
+      "closed": true,
+      "closeTime": "2026-11-28T12:00:00+00:00"
+    },
+    "expectedLatestCloseTime": "2026-11-28T12:00:00+00:00",
+    "ema200": null,
+    "ema200ThreeCandlesAgo": null,
+    "structure": "HIGHER_HIGH_HIGHER_LOW",
+    "neutralCause": "DATA_INSUFFICIENT",
+    "conditions": {
+      "closeAboveEma200": null,
+      "closeBelowEma200": null,
+      "ema200Rising": null,
+      "ema200Falling": null,
+      "higherHighHigherLow": true,
+      "lowerHighLowerLow": false
+    },
+    "swings": {
+      "radius": 2,
+      "confirmedHighs": 13,
+      "confirmedLows": 13,
+      "lastHighs": [
+        {
+          "timestamp": "2026-11-28T08:15:00+00:00",
+          "open": 1.2868130031448293,
+          "high": 1.2871280730801757,
+          "low": 1.2867513125030499,
+          "close": 1.2869817694954755,
+          "volume": 0.0,
+          "closed": true,
+          "closeTime": "2026-11-28T08:30:00+00:00"
+        },
+        {
+          "timestamp": "2026-11-28T10:15:00+00:00",
+          "open": 1.2870398361699602,
+          "high": 1.2871980441974815,
+          "low": 1.28647696552765,
+          "close": 1.2865893833212145,
+          "volume": 0.0,
+          "closed": true,
+          "closeTime": "2026-11-28T10:30:00+00:00"
+        }
+      ],
+      "lastLows": [
+        {
+          "timestamp": "2026-11-28T09:00:00+00:00",
+          "open": 1.2863001193609733,
+          "high": 1.286532148353776,
+          "low": 1.2860006416650398,
+          "close": 1.2861580986137962,
+          "volume": 0.0,
+          "closed": true,
+          "closeTime": "2026-11-28T09:15:00+00:00"
+        },
+        {
+          "timestamp": "2026-11-28T10:30:00+00:00",
+          "open": 1.2865893833212145,
+          "high": 1.2867385725869294,
+          "low": 1.2862576299886743,
+          "close": 1.286509311681058,
+          "volume": 0.0,
+          "closed": true,
+          "closeTime": "2026-11-28T10:45:00+00:00"
+        }
+      ]
+    },
+    "alignment": {
+      "referenceCloseTime": "2026-11-28T12:00:00+00:00",
+      "usableUntil": "2026-11-28T12:00:00+00:00",
+      "discardedCandlesClosedAfterReference": 0
+    },
+    "indicatorQuality": {
+      "ema200WindowCandles": 99,
+      "ema200SeedWeight": null,
+      "ema200Convergence": "UNAVAILABLE",
+      "ema200ConvergedMaxSeedWeight": 0.01
+    },
+    "dataQuality": {
+      "requiredClosedCandles": 250,
+      "requestedClosedCandles": 999,
+      "receivedClosedCandles": 998,
+      "candlesContiguous": false,
+      "contiguousTrailingCandles": 99,
+      "analysisWindowCandles": 0,
+      "gapCount": 1,
+      "missingCandlesInGaps": 1,
+      "gaps": [
+        {
+          "previousOpenTime": "2026-11-27T10:45:00+00:00",
+          "nextOpenTime": "2026-11-27T11:15:00+00:00",
+          "kind": "MISSING_CANDLES",
+          "missingCandles": 1,
+          "origin": "SOURCE_SERIES_GAP"
+        }
+      ]
+    },
+    "reasons": [
+      "Closed M15 candles contain a timestamp gap.",
+      "Only the newest 99 M15 candles are contiguous; 250 contiguous candles are required."
+    ],
+    "timing": {
+      "sourceCandleCloseTime": "2026-11-28T12:00:00+00:00",
+      "observedClosedCandleAgeSeconds": 2.0,
+      "providerCallStartedAt": "2026-11-28T12:00:02+00:00",
+      "providerCallCompletedAt": "2026-11-28T12:00:02+00:00",
+      "providerCallDurationMs": 0.0,
+      "providerCallScope": "IQ Option connection, M15 candle retrieval and provider parsing"
+    }
+  },
+  "tracking": {
+    "recordId": null,
+    "status": "NOT_APPLICABLE",
+    "settledAt": null,
+    "settlementPrice": null
+  },
+  "_fixture": "SYNTHETIC candles; generated by scripts/generate_m5_contract_fixture.py"
+}

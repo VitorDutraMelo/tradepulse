@@ -677,13 +677,22 @@ export function decisionDiagnostics(payload: Record<string, unknown>): Record<st
 
   return {
     actionability: decision?.actionability ?? null,
+    // A.3: DATA | TEMPORAL | STRATEGY_FILTER | DELIBERATE_BLOCK, plus the ids
+    // of every rule that failed (null for payloads without them, e.g. M1).
+    waitCategory: decision?.waitCategory ?? null,
+    failedConditions: Array.isArray(decision?.failedConditions) ? decision.failedConditions : null,
     m5CandidateAction: decision?.m5CandidateAction ?? decision?.candidateAction ?? null,
     dataQuality: payload.dataQuality ?? null,
+    indicatorQuality: payload.indicatorQuality ?? null,
     contextM15: context
       ? {
           state: context.state ?? null,
           trend: context.trend ?? null,
           structure: context.structure ?? null,
+          neutralCause: context.neutralCause ?? null,
+          conditions: context.conditions ?? null,
+          alignment: context.alignment ?? null,
+          indicatorQuality: context.indicatorQuality ?? null,
           dataQuality: context.dataQuality ?? null,
         }
       : null,

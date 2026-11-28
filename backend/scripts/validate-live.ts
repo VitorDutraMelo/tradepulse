@@ -42,6 +42,21 @@ function percentile(values: number[], p: number): number | null {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
 }
 
+function countBy(
+  rows: Record<string, unknown>[],
+  keys: (row: Record<string, unknown>) => string[],
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+
+  for (const row of rows) {
+    for (const key of keys(row)) {
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+  }
+
+  return counts;
+}
+
 async function main(): Promise<void> {
   const startedAt = new Date();
   const endAt = startedAt.getTime() + minutes * 60_000;
@@ -93,6 +108,16 @@ async function main(): Promise<void> {
           timeliness: publication.signal.timeliness,
           // Why the experimental M5 engine waited (null for M1).
           actionability: publication.analysis?.decision?.actionability ?? null,
+          waitCategory: publication.analysis?.decision?.waitCategory ?? null,
+          failedConditions: publication.analysis?.decision?.failedConditions ?? null,
+          m15NeutralCause: publication.analysis?.contextM15?.neutralCause ?? null,
+          m5ContiguousTrailingCandles: publication.analysis?.dataQuality?.contiguousTrailingCandles ?? null,
+          m15ContiguousTrailingCandles:
+            publication.analysis?.contextM15?.dataQuality?.contiguousTrailingCandles ?? null,
+          m15GapCount: publication.analysis?.contextM15?.dataQuality?.gapCount ?? null,
+          ema200Convergence: publication.analysis?.indicatorQuality?.ema200Convergence ?? null,
+          m15Ema200Convergence:
+            publication.analysis?.contextM15?.indicatorQuality?.ema200Convergence ?? null,
           m15Trend: publication.analysis?.contextM15?.trend ?? null,
           m15Structure: publication.analysis?.contextM15?.structure ?? null,
           candlesContiguous: publication.analysis?.dataQuality?.candlesContiguous ?? null,
@@ -140,6 +165,19 @@ async function main(): Promise<void> {
           counts[key] = (counts[key] ?? 0) + 1;
           return counts;
         }, {}),
+      // A.3: the four kinds of WAIT and how often each rule failed.
+      m5WaitCategories: countBy(
+        rows.filter((row) => row.timeframe === "5m"),
+        (row) => [String(row.waitCategory ?? "UNKNOWN")],
+      ),
+      m5FailedConditions: countBy(
+        rows.filter((row) => row.timeframe === "5m"),
+        (row) => (Array.isArray(row.failedConditions) ? row.failedConditions.map(String) : []),
+      ),
+      m15NeutralCauses: countBy(
+        rows.filter((row) => row.timeframe === "5m"),
+        (row) => [String(row.m15NeutralCause ?? "NONE")],
+      ),
     },
     errors: errors.slice(0, 200),
     statusAfter,
@@ -160,6 +198,9 @@ async function main(): Promise<void> {
     `- Successful IQ logins: before ${report.summary.loginsBefore} · after ${report.summary.loginsAfter} · worker starts ${report.summary.workerStartsAfter}`,
     `- Errors observed: ${errors.length} · previous candle shown as current: ${staleShownAsCurrent.length}`,
     `- M5 engine outcome by cause: ${JSON.stringify(report.summary.m5WaitCauses)}`,
+    `- M5 WAIT categories: ${JSON.stringify(report.summary.m5WaitCategories)}`,
+    `- M5 failed conditions: ${JSON.stringify(report.summary.m5FailedConditions)}`,
+    `- M15 NEUTRAL causes: ${JSON.stringify(report.summary.m15NeutralCauses)}`,
     "",
     "| Candle | Published | Latency (ms) | Attempts | Action | Status |",
     "|---|---|---|---|---|---|",

@@ -27,6 +27,34 @@ const trackingSchema = z.object({
   settlementPrice: z.number().nullable(),
 });
 
+// A.3/A.4 additions: optional so records written before A.3 still validate.
+const seriesGapSchema = z.object({
+  previousOpenTime: utcTimestampSchema,
+  nextOpenTime: utcTimestampSchema,
+  kind: z.enum(["MISSING_CANDLES", "DUPLICATE_OR_UNORDERED", "MISALIGNED_TIMESTAMP"]),
+  missingCandles: z.number().int().min(0),
+  origin: z.literal("SOURCE_SERIES_GAP"),
+});
+
+const dataQualitySchema = z.object({
+  requiredClosedCandles: z.literal(250),
+  receivedClosedCandles: z.number().int().min(0),
+  candlesContiguous: z.boolean(),
+  requestedClosedCandles: z.number().int().min(0).optional(),
+  contiguousTrailingCandles: z.number().int().min(0).optional(),
+  analysisWindowCandles: z.number().int().min(0).optional(),
+  gapCount: z.number().int().min(0).optional(),
+  missingCandlesInGaps: z.number().int().min(0).optional(),
+  gaps: z.array(seriesGapSchema).optional(),
+});
+
+const indicatorQualitySchema = z.object({
+  ema200WindowCandles: z.number().int().min(0),
+  ema200SeedWeight: z.number().min(0).max(1).nullable(),
+  ema200Convergence: z.enum(["CONVERGED", "WARMING_UP", "UNAVAILABLE"]),
+  ema200ConvergedMaxSeedWeight: z.number(),
+});
+
 const contextM15Schema = z.object({
   state: z.enum(["UPDATED", "AWAITING_CONFIRMATION", "STALE"]),
   trend: z.enum(["BULLISH", "BEARISH", "NEUTRAL"]),
@@ -41,11 +69,29 @@ const contextM15Schema = z.object({
     "MIXED",
     "UNCONFIRMED",
   ]),
-  dataQuality: z.object({
-    requiredClosedCandles: z.literal(250),
-    receivedClosedCandles: z.number().int().min(0),
-    candlesContiguous: z.boolean(),
-  }),
+  dataQuality: dataQualitySchema,
+  neutralCause: z
+    .enum(["DATA_INSUFFICIENT", "DATA_NOT_CURRENT", "CONDITIONS_NOT_MET"])
+    .nullable()
+    .optional(),
+  conditions: z.record(z.string(), z.boolean().nullable()).optional(),
+  swings: z
+    .object({
+      radius: z.number().int().min(1),
+      confirmedHighs: z.number().int().min(0),
+      confirmedLows: z.number().int().min(0),
+      lastHighs: z.array(closedCandleSchema),
+      lastLows: z.array(closedCandleSchema),
+    })
+    .optional(),
+  alignment: z
+    .object({
+      referenceCloseTime: utcTimestampSchema.nullable(),
+      usableUntil: utcTimestampSchema,
+      discardedCandlesClosedAfterReference: z.number().int().min(0),
+    })
+    .optional(),
+  indicatorQuality: indicatorQualitySchema.optional(),
   reasons: z.array(z.string().min(1)).min(1),
   timing: z.object({
     sourceCandleCloseTime: utcTimestampSchema,
@@ -82,13 +128,15 @@ export const iqOptionDemoM5SignalResponseSchema = z.object({
     adx14: z.number().nullable(),
     atr14: z.number().nullable(),
   }),
-  dataQuality: z.object({
-    requiredClosedCandles: z.literal(250),
-    receivedClosedCandles: z.number().int().min(0),
-    candlesContiguous: z.boolean(),
-  }),
+  indicatorQuality: indicatorQualitySchema.optional(),
+  dataQuality: dataQualitySchema,
   decision: z.object({
     action: z.literal("WAIT"),
+    actionBlock: z.literal("EXPERIMENTAL_ENGINE_ACTION_FIXED_TO_WAIT").optional(),
+    waitCategory: z
+      .enum(["DATA", "TEMPORAL", "STRATEGY_FILTER", "DELIBERATE_BLOCK"])
+      .optional(),
+    failedConditions: z.array(z.string().min(1)).optional(),
     candidateAction: z.enum(["CALL", "PUT", "WAIT"]),
     m5CandidateAction: z.enum(["CALL", "PUT", "WAIT"]).optional(),
     actionability: z.enum([
@@ -96,6 +144,7 @@ export const iqOptionDemoM5SignalResponseSchema = z.object({
       "NO_CANDIDATE",
       "DATA_NOT_CURRENT",
       "DATA_INSUFFICIENT",
+      "M15_CONTEXT_DATA_INSUFFICIENT",
       "M15_CONTEXT_NOT_CURRENT",
       "M15_CONTEXT_NOT_ALIGNED",
     ]),
