@@ -89,6 +89,8 @@ Resultados atuais e limites da validação: [docs/TESTING.md](docs/TESTING.md).
 | Documento | Conteúdo |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | Histórico de mudanças |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Continuidade: onde o projeto está e o que vem a seguir |
+| [CLAUDE.md](CLAUDE.md) | Regras permanentes para o Claude neste repositório |
 | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | O que está implementado, testado, validado e bloqueado |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Componentes e fluxo de dados |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Blocos e ordem de execução |
