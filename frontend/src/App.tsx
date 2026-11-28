@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  BarChart3,
+  History,
   LayoutDashboard,
   Pause,
   Play,
@@ -12,7 +14,9 @@ import {
 } from 'lucide-react';
 
 import { timeUTC } from './api';
+import HistoryView from './components/HistoryView';
 import MarketPanel, { ASSETS, type Slot } from './components/MarketPanel';
+import MetricsView from './components/MetricsView';
 import { getLive, LiveRequestError, type LiveView } from './live';
 import { connectionStatus } from './presentation';
 
@@ -35,6 +39,14 @@ const initial = (symbol: string): Slot => ({
   loading: false,
   updated: null,
 });
+
+type Section = 'dashboard' | 'history' | 'metrics';
+
+const NAV: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
+  { id: 'history', label: 'Histórico', icon: History },
+  { id: 'metrics', label: 'Desempenho', icon: BarChart3 },
+];
 
 function useOnline(): boolean {
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
@@ -64,6 +76,7 @@ export default function App() {
   ]);
 
   const [auto, setAuto] = useState(true);
+  const [section, setSection] = useState<Section>('dashboard');
   const [tick, setTick] = useState(0);
   const [now, setNow] = useState(Date.now());
   const online = useOnline();
@@ -122,10 +135,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!auto) return;
+    // Live polling only runs while the dashboard is visible.
+    if (!auto || section !== 'dashboard') return;
     const interval = window.setInterval(() => setTick((t) => t + 1), LIVE_POLL_MS);
     return () => window.clearInterval(interval);
-  }, [auto]);
+  }, [auto, section]);
 
   useEffect(() => {
     if (running.current) return;
@@ -205,10 +219,17 @@ export default function App() {
 
         <div className="tp-side-label">WORKSPACE</div>
 
-        <div className="tp-side-active">
-          <LayoutDashboard size={18} />
-          Dashboard
-        </div>
+        {NAV.map((item) => (
+          <button
+            key={item.id}
+            className={section === item.id ? 'tp-side-active' : 'tp-side-item'}
+            onClick={() => setSection(item.id)}
+            aria-current={section === item.id ? 'page' : undefined}
+          >
+            <item.icon size={18} />
+            {item.label}
+          </button>
+        ))}
 
         <div className="tp-side-label tp-side-bottom">AMBIENTE</div>
 
@@ -254,6 +275,24 @@ export default function App() {
         </header>
 
         <main className="tp-main">
+          <nav className="tp-nav-tabs" aria-label="Seções">
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                className={section === item.id ? 'selected' : ''}
+                onClick={() => setSection(item.id)}
+                aria-current={section === item.id ? 'page' : undefined}
+              >
+                <item.icon size={15} /> {item.label}
+              </button>
+            ))}
+          </nav>
+
+          {section === 'history' && <HistoryView online={online} />}
+          {section === 'metrics' && <MetricsView online={online} />}
+
+          {section === 'dashboard' && (
+          <>
           <div className="tp-toolbar">
             <div>
               <span className="tp-eyebrow">PAINEL DE ANÁLISES</span>
@@ -318,6 +357,8 @@ export default function App() {
               />
             ))}
           </div>
+          </>
+          )}
         </main>
       </div>
     </div>

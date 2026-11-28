@@ -23,6 +23,7 @@ let server: import('node:http').Server;
 let live: any;
 let client: typeof import('../../src/live');
 let presentation: typeof import('../../src/presentation');
+let history: typeof import('../../src/history');
 
 function fakeGateway(online: () => boolean) {
   return {
@@ -67,15 +68,22 @@ beforeAll(async () => {
   process.env.NODE_ENV = 'test';
   const { LiveAnalysisService } = await import(path.join(BACKEND, 'modules/iq-gateway/live-analysis.service'));
   const { createApp } = await import(path.join(BACKEND, 'app'));
+  const { openHistoryDatabase } = await import(path.join(BACKEND, 'modules/history/database'));
+  const { SqliteLifecycleStore } = await import(path.join(BACKEND, 'modules/history/sqlite-lifecycle-store'));
+  const { AnalysisLifecycleRegistry } = await import(path.join(BACKEND, 'modules/iq-gateway/signal-lifecycle'));
   const gateway = fakeGateway(() => online);
-  live = new LiveAnalysisService(gateway, { now: () => nowMs, publicationLogPath: null, retryScheduleMs: [10] });
-  const app = createApp({ gatewayWorker: gateway as never, liveAnalysis: live });
+  // A.7: the real SQLite history (in memory) behind the real registry.
+  const historyDb = openHistoryDatabase(':memory:');
+  const lifecycle = new AnalysisLifecycleRegistry({ store: new SqliteLifecycleStore(historyDb) });
+  live = new LiveAnalysisService(gateway, { now: () => nowMs, publicationLogPath: null, retryScheduleMs: [10], lifecycle });
+  const app = createApp({ gatewayWorker: gateway as never, liveAnalysis: live, historyDb });
   server = await new Promise((resolve) => {
     const started = app.listen(0, '127.0.0.1', () => resolve(started));
   });
   vi.stubEnv('VITE_API_BASE_URL', `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   client = await import('../../src/live');
   presentation = await import('../../src/presentation');
+  history = await import('../../src/history');
 });
 
 afterAll(() => {
@@ -113,6 +121,28 @@ describe.skipIf(!backendReady)('frontend reading the real backend', () => {
 
     expect(records).toHaveLength(1);
     expect(records[0].history).toHaveLength(1);
+  });
+
+  it('reads the persisted analysis through the history API (A.7)', async () => {
+    await readView();
+    const signal = new AbortController().signal;
+    const page = await history.listHistory({ symbol: 'GBPUSD-OTC' }, 1, 25, signal);
+
+    expect(page.total).toBe(1);
+    expect(page.items[0]).toMatchObject({ direction: 'WAIT', state: 'WAIT_STRATEGY_FILTER', dataSource: 'iq_option_demo' });
+
+    const detail = await history.getHistoryDetail(page.items[0].analysisId, signal);
+    expect(detail.indicators).toMatchObject({ ema200: fixture.indicators.ema200 });
+    expect(detail.contextM15).toMatchObject({ neutralCause: 'DATA_INSUFFICIENT' });
+    expect(detail.events.map((event) => event.to_state)).toEqual(['WAIT_STRATEGY_FILTER']);
+
+    const metrics = await history.getMetrics({}, signal);
+    expect(metrics.groups[0].experimentalFavorableRate.value).toBeNull();
+    expect(presentation.formatRate(metrics.groups[0].experimentalFavorableRate).headline).toBe('Indisponível');
+
+    const csv = await fetch(history.exportUrl('csv', {}));
+    expect(csv.headers.get('x-tradepulse-schema-version')).toBe('1');
+    expect((await csv.text()).split('\r\n')[0]).toContain('methodologyVersion');
   });
 
   it('never shows the old analysis as current after a disconnection', async () => {

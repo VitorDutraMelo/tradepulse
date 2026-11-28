@@ -462,3 +462,71 @@ export function chartSync(chartLatestOpen: string | null, analysisCandleOpen: st
   if (!Number.isFinite(chart) || !Number.isFinite(analysis)) return "UNKNOWN";
   return chart === analysis ? "SYNCED" : chart > analysis ? "CHART_AHEAD" : "CHART_BEHIND";
 }
+
+// --------------------------------------------------------------- history (A.7)
+
+export const OUTCOME_LABEL: Record<string, string> = {
+  FAVORABLE: 'Teórico favorável',
+  UNFAVORABLE: 'Teórico desfavorável',
+  DRAW: 'Empate teórico',
+};
+
+export const EVALUATION_LABEL: Record<string, string> = {
+  NOT_APPLICABLE: 'Não se aplica (WAIT)',
+  PENDING: 'Aguardando avaliação',
+  THEORETICAL_RESULT: 'Resultado teórico',
+  UNAVAILABLE: 'Resultado indisponível',
+  EXCLUDED_LATE: 'Excluído: atrasado',
+  EXCLUDED_INVALID: 'Excluído: inválido',
+};
+
+/** Result column of the history: the outcome when there is one, else the honest status. */
+export function historyResult(item: { evaluationStatus: string; theoreticalOutcome: string | null }): { label: string; tone: Tone } {
+  if (item.theoreticalOutcome) {
+    return {
+      label: OUTCOME_LABEL[item.theoreticalOutcome] ?? item.theoreticalOutcome,
+      tone: item.theoreticalOutcome === 'FAVORABLE' ? 'ok' : item.theoreticalOutcome === 'UNFAVORABLE' ? 'error' : 'info',
+    };
+  }
+
+  return {
+    label: EVALUATION_LABEL[item.evaluationStatus] ?? item.evaluationStatus,
+    tone: item.evaluationStatus === 'UNAVAILABLE' || item.evaluationStatus.startsWith('EXCLUDED') ? 'warn' : 'info',
+  };
+}
+
+/**
+ * Experimental favorable rate: always with its denominator. An empty sample
+ * is "unavailable", never 0%.
+ */
+export function formatRate(rate: {
+  value: number | null;
+  numerator: number;
+  denominator: number;
+  wilson95: { low: number; high: number } | null;
+}): { headline: string; detail: string; available: boolean } {
+  if (rate.value === null || rate.denominator === 0) {
+    return {
+      headline: 'Indisponível',
+      detail: 'Nenhum candidato no prazo com resultado teórico nesta amostra.',
+      available: false,
+    };
+  }
+
+  const percent = (value: number) => `${(value * 100).toFixed(1).replace('.', ',')}%`;
+  const interval = rate.wilson95 ? ` · IC 95% (Wilson) ${percent(rate.wilson95.low)}–${percent(rate.wilson95.high)}` : '';
+
+  return {
+    headline: percent(rate.value),
+    detail: `${rate.numerator} favoráveis de ${rate.denominator} avaliados${interval}`,
+    available: true,
+  };
+}
+
+/** Small samples are flagged so a number is not over-read. */
+export function sampleWarning(evaluated: number): string | null {
+  if (evaluated === 0) return null;
+  if (evaluated < 30) return `Amostra muito pequena (${evaluated} avaliados): não permite conclusões.`;
+  if (evaluated < 300) return `Amostra pequena (${evaluated} avaliados): apenas descritivo.`;
+  return null;
+}

@@ -84,7 +84,14 @@ export type LifecycleRecord = {
     status: EvaluationStatus;
     countsAsExecutedOperation: false;
     includedInExperimentalStatistics: boolean;
-    theoretical: null | { referencePrice: number; settlementPrice: number; outcome: "WIN" | "LOSS" | "DRAW" };
+    /** A.7: explicit methodology; the outcome is theoretical, never an executed operation. */
+    methodologyVersion?: string | null;
+    theoretical: null | {
+      referencePrice: number;
+      settlementPrice: number;
+      settlementCandleId?: string;
+      outcome: "FAVORABLE" | "UNFAVORABLE" | "DRAW";
+    };
     unavailableReason: string | null;
   };
   history: { state: LifecycleState; at: string; reason: string }[];
@@ -164,7 +171,7 @@ export class LiveRequestError extends Error {
   }
 }
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:3001").replace(/\/$/, "");
+export const BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:3001").replace(/\/$/, "");
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
