@@ -1,6 +1,6 @@
 # Estado do projeto
 
-_Atualizado em 28/11/2026, ao final dos blocos A.5 + A.6._
+_Atualizado em 28/11/2026, ao final do bloco A.7._
 
 Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes automatizados ·
 **Implementado** = código existe sem teste específico · **Parcial** · **Ausente** · **Bloqueado**.
@@ -23,13 +23,13 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 | Separação de estratégias por timeframe (registro + painel) | **Testado** | Versão gravada na identidade da análise (A.5) |
 | Ciclo de vida dos sinais (identidade, estados, transições, reinício) | **Testado** | A.5; liquidação automática pendente (A.7); regra financeira pendente (N.1) |
 | Indicadores EMA (inclusive 200), RSI, MACD, ADX, ATR | **Testado** | Validados contra TA-Lib e formas fechadas (A.3); módulo comum, sem cópias no M5 |
-| Histórico CALL/PUT (M1) e validações M5 | **Parcial** | WAIT agora registrado no ciclo de vida (log JSON-lines) e visível no painel (últimas análises); histórico completo e SQLite no A.7 |
-| Avaliação WIN/LOSS/DRAW | **Parcial** | Contrato teórico, EXPIRED e exclusões de atrasados/inválidos implementados (A.5); liquidação automática no A.7 |
-| Estatísticas de desempenho | **Ausente** | |
+| Histórico persistente (SQLite, imutável, filtros, paginação, detalhes, exportação) | **Testado** | A.7; sem dados reais ainda; registros legados do Python não migrados |
+| Avaliação teórica e liquidação automática | **Testado** | A.7: metodologia experimental `exp-close-to-close-1candle@1`; regra definitiva pendente (N.1) |
+| Estatísticas de desempenho | **Parcial** | Métricas descritivas por estratégia/versão/metodologia com denominador e Wilson (A.7); inferência e backtesting no A.8 |
 | Backtesting | **Ausente** | |
 | Frontend: conexão, atualidade, latência, estratégia, ciclo de vida, explicações, M15 | **Testado** | 40 testes Vitest + verificação visual em 4 tamanhos (A.6); sem dados reais |
 | Frontend: gráfico de candles | **Testado** | M1 e M5 nativos, eixo temporal real, candle da análise destacado (A.6) |
-| Frontend: histórico e estatísticas | **Parcial** | Últimas análises e histórico de estados; estatísticas no A.7/A.8 |
+| Frontend: histórico e desempenho experimental | **Testado** | A.7: telas Histórico e Desempenho, estados vazios honestos, verificação visual |
 | Responsividade | **Testado (visual)** | 1440, 1280, 820 e 390 px sem overflow horizontal (A.6) |
 | PWA | **Parcial** | Service worker nunca responde a API (testado); shell offline com aviso; ícones PNG e instalação no A.10 |
 | Segurança: loopback, CORS, REAL isolado, redação | **Testado** | Acesso remoto não disponível |
@@ -38,17 +38,16 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 
 ## Percentuais (critério da auditoria A.0: 22 itens, 1 / 0,5 / 0)
 
-| Medida | A.0 rev. 1 | A.1/A.2 | A.3/A.4 | Agora (A.5/A.6) |
-|---|---|---|---|---|
-| Implementação | 11,5 / 22 ≈ 52% | 15,5 / 22 ≈ 70% | 16,5 / 22 ≈ 75% | **17,0 / 22 ≈ 77%** |
-| Validação funcional real | ≈ 5–10% | ≈ 5–10% | ≈ 5–10% | **≈ 5–10%** (nenhuma evidência real nova) |
-| Validação estatística | 0% | 0% | 0% | **0%** |
+| Medida | A.0 rev. 1 | A.1/A.2 | A.3/A.4 | A.5/A.6 | Agora (A.7) |
+|---|---|---|---|---|---|
+| Implementação | 11,5 / 22 ≈ 52% | 15,5 ≈ 70% | 16,5 ≈ 75% | 17,0 ≈ 77% | **18,5 / 22 ≈ 84%** |
+| Validação funcional real | ≈ 5–10% | ≈ 5–10% | ≈ 5–10% | ≈ 5–10% | **≈ 5–10%** |
+| Validação estatística | 0% | 0% | 0% | 0% | **0%** |
 
-Item que mudou em A.5/A.6: Gráfico (0,5 → 1). Continuam 0,5: Histórico e Avaliação (contratos e registro
-prontos, liquidação e persistência completas no A.7), Qualidade dos dados (o M1 ainda não verifica lacunas),
-Seleção de ativos e M5 (somente GBPUSD-OTC, N.10) e PWA (A.10). O ciclo de vida (A.5) fortalece itens já
-contados como 1 (Horários e validade, CALL/PUT/WAIT, Explicação). Cálculo detalhado em
-[reports/A5-A6-RELATORIO.md](reports/A5-A6-RELATORIO.md).
+Itens que mudaram no A.7: Histórico (0,5 → 1), Avaliação (0,5 → 1), Estatísticas (0 → 0,5: só descritivas).
+Continuam 0,5: Seleção de ativos e M5 (N.10), Qualidade dos dados (M1 sem verificação de lacunas) e PWA (A.10).
+Backtesting continua 0. Ter métricas implementadas **não** é validação estatística: não há dados reais.
+Cálculo detalhado em [reports/A7-RELATORIO.md](reports/A7-RELATORIO.md).
 
 ## Decisões pendentes
 
@@ -58,13 +57,13 @@ Situação após A.1/A.2:
 
 | # | Decisão | Situação |
 |---|---|---|
-| N.1 | Regra de entrada e tolerância | **Provisória** aplicada (ADR-0003); contrato de avaliação teórica pronto (A.5); falta a aprovação definitiva |
+| N.1 | Regra de entrada, expiração e classificação | **Provisória**: ADR-0003 + metodologia experimental `exp-close-to-close-1candle@1` (ADR-0011); falta a aprovação definitiva |
 | N.2 | Módulo de trading real | Isolado e desmontado; falta decidir a remoção |
 | N.3 | Binance legado / OTCharts | Inalterados |
 | N.4 | Estado do Git | **Resolvido**: clone local em `9144f59` = remoto |
 | N.5 | Uso do login da conta real | Pendente (mitigado: PRACTICE verificado) |
 | N.6 | Arquitetura da conexão | **Resolvido**: worker JSON-lines (ADR-0001) |
-| N.7 | SQLite | Pendente (ADR-0006) |
+| N.7 | SQLite | **Resolvido no A.7** (ADR-0010, `node:sqlite`) |
 | N.8 | Regras M5/M15 (ADX, ATR, faixas de RSI, MACD, M15, aquecimento) | Pendente. A.3/A.4 entregou a matemática validada e os dados para decidir: mínimo de velas para EMA convergida (661 para 1%), finalidade de ADX/ATR, redundância da inclinação M15 |
 | N.9 | Expiração | 1 vela mantida (provisória) |
 | N.10 | Outros ativos no M5 | Pendente (somente GBPUSD-OTC) |
@@ -74,5 +73,5 @@ Situação após A.1/A.2:
 | N.14 | npm ou pnpm | npm mantido (lockfiles do npm) |
 | N.15 | Remover a carência de 90 s | **Resolvido** |
 | N.16 | Painel M5 com o motor novo | **Resolvido** (rotulado experimental) |
-| N.17 | Gráfico M5 nativo | **Implementado em A.6** (mesmo cache de candles do motor); ratificar |
+| N.17 | Gráfico M5 nativo | **Aprovado** (parecer favorável da engenharia, A.7) |
 | N.18 | Coletor CLI | Mantido sem carência; o agendador do backend é a fonte principal |

@@ -4,8 +4,10 @@
 > apenas para validação técnica. Nenhum resultado produzido com eles pode ser contabilizado como
 > desempenho operacional comprovado. O TradePulse **nunca executa ordens**.
 
-Implementação: `backend/src/modules/iq-gateway/signal-lifecycle.ts` (A.5) e
-`live-analysis.service.ts`. Decisão arquitetural: [ADR-0009](adr/0009-signal-lifecycle-registry.md).
+Implementação: `backend/src/modules/iq-gateway/signal-lifecycle.ts` (A.5), `live-analysis.service.ts`,
+persistência SQLite e liquidação em `backend/src/modules/history/` (A.7). Decisões: [ADR-0009](adr/0009-signal-lifecycle-registry.md),
+[ADR-0010](adr/0010-sqlite-history-node-sqlite.md), [ADR-0011](adr/0011-experimental-evaluation-and-settlement.md).
+Metodologia de avaliação: [EVALUATION_METHODOLOGY.md](EVALUATION_METHODOLOGY.md). Armazenamento: [HISTORY_AND_PERSISTENCE.md](HISTORY_AND_PERSISTENCE.md).
 
 ## Linha do tempo (M5)
 
@@ -112,26 +114,32 @@ depois da criação, salvo o estado, o histórico, `evaluation` e `evaluatedAt`.
 
 `operational` é sempre `false`.
 
-## Avaliação experimental (contrato preparado para A.7)
+## Avaliação experimental (ativa desde o A.7)
 
 | Campo | Significado |
 |---|---|
-| `theoretical` | Compara o preço teórico com o fechamento do **candle de entrada**: CALL ganha se subir, PUT se cair, igual = DRAW |
+| `methodologyVersion` | Versão da metodologia (`exp-close-to-close-1candle@1`); `null` antes da avaliação |
+| `theoretical.outcome` | `FAVORABLE`, `UNFAVORABLE` ou `DRAW` (os nomes WIN/LOSS do A.5 foram substituídos) |
+| `theoretical.settlementCandleCloseTime` | Fechamento do candle de entrada usado |
 | `observed` | Sempre `{ available: false, reason: "NO_ORDER_IS_EVER_EXECUTED" }` |
 | `countsAsExecutedOperation` | Sempre `false` |
 | `includedInExperimentalStatistics` | `true` só para candidato no prazo com resultado teórico |
 | `UNAVAILABLE` | O candle de liquidação não foi obtido: nenhum preço é inventado |
+| `dataSource` | Origem do candle de liquidação |
 
-O método `evaluate()` existe e é testado, mas **o backend ainda não liquida automaticamente**: os
-candidatos ficam em `AWAITING_EVALUATION` até o bloco A.7. A regra financeira definitiva continua pendente (N.1).
+A liquidação automática (`SettlementService`) roda em modo `experimental` por padrão e leva
+`AWAITING_EVALUATION` a `EVALUATED`. `EVALUATED` exige uma avaliação; o candle precisa ser o candle de
+entrada e estar fechado na expiração. Detalhes em [EVALUATION_METHODOLOGY.md](EVALUATION_METHODOLOGY.md).
 
 ## Persistência e reinício
 
-- Log de eventos JSON-lines `backend/data/runtime/lifecycle.jsonl` (`LIFECYCLE_STORE_PATH`; vazio = só memória), fora do Git.
-- Na inicialização o log é reaplicado. Eventos malformados ou transições inconsistentes são ignorados e contados.
-- Até 2.000 registros em memória; o log completo permanece em disco. Histórico completo, SQLite e métricas: A.7.
+- Desde o A.7 a fonte de verdade é o SQLite `backend/data/history/tradepulse.sqlite` (`HISTORY_DB_PATH`).
+  Cada transição grava um evento imutável e a projeção do estado na mesma transação.
+- O log JSON-lines do A.5 (`data/runtime/lifecycle.jsonl`) é importado uma única vez (idempotente) e não é mais escrito.
+- Na inicialização: migrações → importação → registros pendentes e recentes carregados → liquidação retomada.
+- Registros pendentes nunca são descartados da memória (o limite de 2.000 vale só para registros terminais).
 
 ## Avaliação dos resultados do M1 (legado)
 
-O repositório Python do M1 continua liquidando WIN/LOSS/DRAW em `tracking` (horizonte de 1 candle).
-Esse resultado não substitui o contrato acima e será unificado no A.7.
+O repositório Python do M1 continua liquidando WIN/LOSS/DRAW em `tracking` (horizonte de 1 candle). Esse
+resultado legado não entra nas métricas do A.7. A unificação ou o descarte dele é uma decisão para o A.8.

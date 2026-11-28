@@ -4,20 +4,45 @@
 > provam a lógica com dados simulados; o comportamento com a fonte real ainda precisa ser
 > comprovado pelo procedimento ao final deste documento.
 
-## Resultados atuais (28/11/2026, blocos A.5 + A.6; Node 22.23, Python 3.14.6)
+## Resultados atuais (28/11/2026, bloco A.7; Node 22.23, Python 3.14.6)
 
-| Verificação | A.3/A.4 (`0bde55a`) | Depois de A.5/A.6 |
+| Verificação | A.5/A.6 (`56b321c`) | Depois do A.7 |
 |---|---|---|
-| Python `pytest` | 334/334 | **344/344** |
+| Python `pytest` | 344/344 | **344/344** (sem mudanças no Python) |
 | Python `ruff check` | 0 erros | **0 erros** |
-| Backend `vitest` | 75/75 (17 arquivos) | **117/117 (19 arquivos)** |
+| Backend `vitest` | 117/117 (19 arquivos) | **184/184 (25 arquivos)** |
 | Backend `tsc --noEmit` e `build` | passa | passa |
 | `scripts/validate-live.ts` (typecheck isolado) | passa | passa |
-| Frontend `vitest` | não existia | **40/40 (5 arquivos)** |
+| Frontend `vitest` | 40/40 | **50/50 (6 arquivos)** |
 | Frontend `tsc --noEmit` e `vite build` | passa | passa |
-| Verificação visual (Playwright, 4 tamanhos × 3 cenários) | — | 0 overflow horizontal, 0 erros de JavaScript |
-| **Total automatizado** | 409 | **501** |
+| Fumaça do servidor real (migração, importação, reinício) | — | aprovado (logs em `reports/assets/a7/`) |
+| Verificação visual (Histórico e Desempenho, 3 tamanhos × vazio/sintético) | — | 0 overflow, 0 erros de JavaScript |
+| **Total automatizado** | 501 | **578** |
 | Validação real IQ Option PRACTICE | não | **não** |
+
+## Cobertura pedida para A.7
+
+| Tema | Testes (backend `src/modules/history/`, salvo indicação) |
+|---|---|
+| Persistência e reinício | `sqlite-lifecycle-store.test.ts` ("survives a restart…", "reloads every pending candidate…") |
+| Migrações | `database.test.ts`: idempotência, checksum alterado, banco mais novo, migração nova |
+| Idempotência e duplicações | "is idempotent…", "returns the stored record when the memory copy was evicted", importação repetida |
+| Integridade transacional | "rolls back everything when a transaction fails half-way" |
+| Concorrência | "does not duplicate when two backends share the file" |
+| Histórico imutável | triggers de `analyses`, `lifecycle_events`, `evaluations`; correção preserva o original |
+| Avaliações pendentes, expiração | `settlement.service.test.ts`: não liquida antes da expiração e da margem; espera o candle; retoma após reinício |
+| Resultados teóricos e empates | FAVORABLE/UNFAVORABLE/DRAW para CALL e PUT |
+| Dados ausentes | falha da fonte continua pendente; lacuna → UNAVAILABLE; tempo máximo; histórico além de 999 candles |
+| Atrasados, inválidos, WAIT | "never evaluates WAIT, late or invalid analyses"; exclusões nas métricas |
+| Avaliação única | "never evaluates the same analysis twice…", "does not settle twice when two passes overlap" |
+| Métricas | `history-queries.test.ts`: amostra, denominador, Wilson, latência, causas de WAIT |
+| Separação por estratégia e metodologia | "separates strategies and versions and never mixes methodologies" |
+| Filtros e paginação | 13 filtros, páginas, limite de 200 |
+| Exportação | CSV/JSON com versões de esquema e metodologia; sem credenciais |
+| Estados vazios | API vazia; taxa indisponível (não 0%); telas vazias honestas (frontend) |
+| Segurança | rotas somente GET, filtros validados (inclusive contra injeção), 503 sem banco, PRACTICE/experimental/não operacional garantidos por CHECK |
+| Integração frontend/backend | `frontend/tests/integration/live-backend.test.ts`: publicação real → SQLite → API de histórico → cliente do frontend |
+| Migração do JSON-lines | `jsonl-import.test.ts`: importa, arquivo intacto (SHA-256), idempotente, arquivo crescido, sem duplicar o que já foi gravado ao vivo |
 
 ## Cobertura pedida para A.5/A.6
 
@@ -157,11 +182,16 @@ Conferir que `quant-engine` passa nos testes (`pytest`) antes da sessão real.
 | 20 | Pressionar **F5** duas vezes: o id da análise e o horário de publicação **não mudam** | A.5 |
 | 30 | **Reiniciar o backend** (Ctrl+C e `npm run dev` de novo). Depois que voltar: o mesmo candle mantém o mesmo id e o mesmo horário de publicação; nenhum registro duplicado no histórico | A.5 |
 | 40 | **Desligar a internet por 2 minutos:** aviso "Navegador sem internet", nenhuma direção exibida, ícone vermelho; ao religar, reconexão com backoff e volta a "Atualizado" | A.1/A.6 |
-| 50 | Celular na mesma rede **não é suportado** (backend só em loopback, N.13): não testar | — |
+| 45 | Abrir **Histórico**: as análises dos últimos minutos aparecem com estado, motivo e atraso; abrir uma análise e conferir indicadores, contexto M15 e eventos | A.7 |
+| 45 | Candidatos CALL/PUT no prazo passam a "Avaliado (teórico)" poucos segundos após a expiração; o detalhe mostra o candle de liquidação | A.7 |
+| 50 | Abrir **Desempenho**: amostra, exclusões, latência e causas de WAIT; com menos de 30 avaliados aparece o aviso de amostra muito pequena | A.7 |
+| 55 | Exportar **CSV** e **JSON** pelo Histórico | A.7 |
+| — | Celular na mesma rede **não é suportado** (backend só em loopback, N.13): não testar | — |
 
 5. **Ao final**, enviar à engenharia (conferir antes que não há credenciais):
    - `backend/data/validation/live-validation-*.md` e `.json`;
-   - `backend/data/runtime/publications.jsonl` e `backend/data/runtime/lifecycle.jsonl`;
+   - `backend/data/runtime/publications.jsonl`;
+   - os arquivos exportados pelo Histórico (CSV e JSON) — **não** enviar o `.sqlite` inteiro sem necessidade;
    - as anotações da tabela acima e capturas de tela do painel (sem dados pessoais).
 
 ### O que o relatório automático mede
@@ -184,3 +214,6 @@ Conferir que `quant-engine` passa nos testes (`pytest`) antes da sessão real.
 | Após F5 e após reinício | mesmo `analysisId` e mesmo `publishedAt` |
 | Offline | nenhuma direção exibida enquanto offline |
 | Timeouts sem explicação | 0 |
+| Análises no histórico | uma por candle e par acompanhado; nenhuma duplicada após F5 e reinício |
+| Liquidação | todo candidato no prazo termina "Avaliado (teórico)" ou "Resultado indisponível" com motivo; nenhum WAIT, atrasado ou inválido avaliado |
+| Métricas | taxa exibida só com denominador > 0, sempre com o denominador e as exclusões |

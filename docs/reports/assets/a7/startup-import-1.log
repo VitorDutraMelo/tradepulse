@@ -1,0 +1,6 @@
+(node:2573) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"at":"2026-11-28T21:40:08.372Z","level":"info","event":"api_started","url":"http://127.0.0.1:3001","bind":"loopback-only"}
+{"at":"2026-11-28T21:40:08.376Z","level":"info","event":"lifecycle_jsonl_import","sourcePath":"lifecycle.jsonl","sha256":"a0ded4577006c900e536a127d8b20e56ec46ac5c581c62a0aa6ecbae96e65bfd","status":"IMPORTED","lines":3,"analysesImported":2,"eventsImported":1,"skipped":0}
+{"at":"2026-11-28T21:40:08.377Z","level":"info","event":"lifecycle_store_loaded","records":2,"skippedEvents":0}
+{"at":"2026-11-28T21:40:12.959Z","level":"info","event":"api_stopping","signal":"SIGTERM"}

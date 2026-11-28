@@ -2,6 +2,30 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [Bloco A.7] — 2026-11-28 — branch `feat/tradepulse-v2-frontend`
+
+### Adicionado
+- Histórico em SQLite com `node:sqlite` (sem dependência nativa): migrações versionadas com checksum, WAL,
+  transações `BEGIN IMMEDIATE`, triggers de imutabilidade, eventos somente de acréscimo, correções justificadas. ADR-0010.
+- Importação idempotente do log JSON-lines do A.5 (o arquivo é só lido; SHA-256 registrado).
+- Metodologia experimental `exp-close-to-close-1candle@1` e liquidação automática (`SETTLEMENT_MODE=experimental|off`)
+  com margem, novas tentativas registradas, tempos limite e `UNAVAILABLE`. ADR-0011.
+- API `/api/v1/iq-option/demo/history`: análises (filtros e paginação), detalhe, eventos, avaliações, métricas
+  descritivas, causas de WAIT, metodologia, status e exportação CSV/JSON com versões.
+- Frontend: navegação Painel/Histórico/Desempenho, histórico com detalhes e exportação, desempenho experimental
+  por estratégia e versão com denominador, exclusões, intervalo de Wilson e estados vazios honestos.
+- Documentos `HISTORY_AND_PERSISTENCE.md` e `EVALUATION_METHODOLOGY.md`.
+
+### Alterado
+- `lifecycle.evaluation.theoretical.outcome`: WIN/LOSS → FAVORABLE/UNFAVORABLE (incompatível; nenhum resultado havia sido produzido).
+- `EVALUATED` exige uma avaliação; o candle de liquidação precisa estar fechado na expiração.
+- Registros pendentes nunca são descartados da memória.
+- O log JSON-lines do A.5 não é mais escrito quando o SQLite está ativo.
+- `engines.node >= 22.16` no backend; `.gitignore` ignora `*.sqlite*`.
+
+### Inalterado
+- Matemática do M1, filtros do M5, contexto M15, limites de RSI, ativos, tolerâncias provisórias.
+
 ## [Blocos A.5 + A.6] — 2026-11-28 — branch `feat/tradepulse-v2-frontend`
 
 ### Adicionado

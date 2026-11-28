@@ -61,6 +61,16 @@ código do `backend/` e só roda com `backend/node_modules` instalado.
 - Direção (CALL/PUT/WAIT) separada do estado; candidatos são sempre experimentais e `operational: false`.
 - Atrasados e inválidos nunca entram em estatística; `countsAsExecutedOperation` é sempre `false`.
 
+## Histórico e avaliação (A.7) — invariantes
+
+- SQLite (`node:sqlite`) é a fonte de verdade: `backend/data/history/tradepulse.sqlite`, fora do Git. Nunca versionar `*.sqlite*`.
+- Nunca editar uma migração publicada em `backend/src/modules/history/migrations.ts`: criar a próxima versão (o checksum é verificado).
+- `analyses`, `lifecycle_events`, `evaluations` e `analysis_corrections` são imutáveis (triggers). Correção = nova linha com justificativa.
+- Toda avaliação tem `methodology_version`; nunca misturar metodologias, estratégias ou versões em uma métrica.
+- WAIT, atrasados, inválidos, indisponíveis e pendentes nunca entram na taxa; amostra vazia = indisponível, nunca 0%.
+- Resultados são teóricos: nunca chamá-los de operações, ganhos ou lucro. Métricas descritivas não são validação estatística.
+- Não apagar os arquivos JSON/JSONL legados; a importação só lê.
+
 ## Frontend (A.6) — regras
 
 - Toda decisão de exibição fica em `frontend/src/presentation.ts` (funções puras com testes).
@@ -68,6 +78,7 @@ código do `backend/` e só roda com `backend/node_modules` instalado.
 - NEUTRAL do M15 por falta de dados nunca é apresentado como conclusão de mercado.
 - Valor ausente aparece como "—"; nunca usar valores fictícios na interface. Fixtures só em testes, rotuladas como sintéticas.
 - Preservar o design escuro existente (`style.css`); não reconstruir a interface.
+- Telas Histórico e Desempenho (A.7): sem botões de ordem; estados vazios honestos; taxa sempre com denominador.
 
 ## Entrega de cada bloco
 

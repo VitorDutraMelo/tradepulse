@@ -97,6 +97,8 @@ Resultados atuais e limites da validação: [docs/TESTING.md](docs/TESTING.md).
 | [docs/TRADING_STRATEGIES.md](docs/TRADING_STRATEGIES.md) | Regras M1, M5 e M15 |
 | [docs/DATA_INTEGRITY.md](docs/DATA_INTEGRITY.md) | Velas fechadas, relógio, cache, atualidade |
 | [docs/SIGNAL_LIFECYCLE.md](docs/SIGNAL_LIFECYCLE.md) | Entrada, expiração, tolerância e estados |
+| [docs/HISTORY_AND_PERSISTENCE.md](docs/HISTORY_AND_PERSISTENCE.md) | Histórico SQLite, esquema, migrações, importação |
+| [docs/EVALUATION_METHODOLOGY.md](docs/EVALUATION_METHODOLOGY.md) | Avaliação teórica experimental, liquidação e métricas |
 | [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md) | Endpoints e contratos |
 | [docs/TESTING.md](docs/TESTING.md) | Testes e validação real |
 | [docs/SECURITY.md](docs/SECURITY.md) | PRACTICE, credenciais, rede, conta REAL |

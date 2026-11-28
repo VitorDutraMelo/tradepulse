@@ -112,6 +112,40 @@ Todos opcionais no esquema do backend (registros anteriores continuam válidos).
 `publication.diagnostics` (log `publications.jsonl`) passa a incluir `waitCategory`, `failedConditions`,
 `indicatorQuality` e, no M15, `neutralCause`, `conditions`, `alignment` e `indicatorQuality`.
 
+## Histórico (A.7)
+
+Base `/api/v1/iq-option/demo/history`. Somente `GET`. `503 HISTORY_UNAVAILABLE` se `HISTORY_DB_PATH` estiver vazio;
+`400 INVALID_HISTORY_REQUEST` para filtros inválidos; `404 ANALYSIS_NOT_FOUND`.
+
+**Filtros comuns** (todos opcionais): `symbol`, `timeframe` (`1m`/`5m`), `strategyId`, `strategyVersion`,
+`from` e `to` (ISO, sobre o fechamento do candle de referência; `from` inclusivo, `to` exclusivo), `direction`,
+`state`, `result` (`FAVORABLE`, `UNFAVORABLE`, `DRAW`, `UNAVAILABLE`, `THEORETICAL_RESULT`, `PENDING`,
+`EXCLUDED_LATE`, `EXCLUDED_INVALID`, `NOT_APPLICABLE`), `waitCategory`, `failedCondition`, `dataSource`,
+`methodologyVersion` (padrão: metodologia atual). Paginação: `page` (≥ 1), `pageSize` (1–200, padrão 50).
+
+| Endpoint | Resposta |
+|---|---|
+| `GET /status` | `{ schemaVersion, methodology, settlement: { mode, methodologyVersion, pending, label } }` |
+| `GET /methodology` | Definição da metodologia experimental atual |
+| `GET /analyses` | `{ items: HistoryItem[], page, pageSize, total, totalPages }`, candle mais recente primeiro |
+| `GET /analyses/:id` | Análise completa: indicadores, qualidade, contexto M15, diagnóstico, horários, preços, latências, origem, avaliação, eventos, avaliações, tentativas de liquidação, correções |
+| `GET /analyses/:id/events` | `{ events: [{ seq, from_state, to_state, at, reason, recorded_at }] }` |
+| `GET /evaluations` | Avaliações paginadas (com ativo, estratégia e direção) |
+| `GET /metrics` | `{ kind: "DESCRIPTIVE_NOT_STATISTICAL_VALIDATION", methodology, groups[] }`, um grupo por estratégia + versão: `sample`, `results`, `experimentalFavorableRate { value \| null, numerator, denominator, wilson95, definition, excluded, note }`, `latency`, `waitCauses` |
+| `GET /wait-causes` | `{ totalWait, byCategory, byFailedCondition }` |
+| `GET /export?format=csv\|json` | Download (`Content-Disposition: attachment`); cabeçalhos `X-TradePulse-Schema-Version`, `X-TradePulse-Export-Version`, `X-TradePulse-Methodology`. JSON: `{ meta, rows }`; CSV: uma linha por análise, com as colunas de versão. Até 50.000 linhas |
+
+`HistoryItem`: `analysisId`, `strategyId`, `strategyVersion`, `symbol`, `timeframe`, `candleId`, horários do candle,
+`publishedAt`, `direction`, `state`, `waitCategory`, `failedConditions`, `reason`, preços teórico e observado,
+entrada e expiração teóricas, `publicationDelayMs`, `toleranceMs`, `timeliness`, latências, `ema200Convergence`,
+`dataSource`, `evaluationStatus`, `theoreticalOutcome`, `methodologyVersion`, `settlementPrice`, `settlementCandleId`,
+`evaluatedAt`, `includedInExperimentalStatistics`, `experimental: true`, `operational: false`.
+
+### Mudanças incompatíveis do A.7
+
+- `lifecycle.evaluation.theoretical.outcome`: `WIN`/`LOSS`/`DRAW` → `FAVORABLE`/`UNFAVORABLE`/`DRAW`. Nenhum resultado havia sido produzido com os nomes antigos (a liquidação só foi ligada no A.7).
+- `lifecycle.evaluation` ganhou `methodologyVersion`, `dataSource` e `theoretical.settlementCandleCloseTime`.
+
 ## Protocolo do worker (interno)
 
 JSON por linha em stdin/stdout de `python -m app.gateway.worker`. Comandos permitidos:

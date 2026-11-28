@@ -89,7 +89,16 @@ descartada e contada em `alignment.discardedCandlesClosedAfterReference` (ADR-00
 | `quant-engine/data/iq-option-demo-binary-signals/` | Referências CALL/PUT do M1 e liquidação | ignorado |
 | `quant-engine/data/iq-option-demo-m5-validations/` | Candidatos M5 alinhados ao M15 | ignorado |
 | `backend/data/runtime/publications.jsonl` | Uma linha por publicação (horários, latência, diagnóstico) | ignorado |
+| `backend/data/history/tradepulse.sqlite` | **A.7:** histórico imutável, eventos, avaliações, tentativas, correções | ignorado (`backend/data/`, `*.sqlite*`) |
+| `backend/data/runtime/lifecycle.jsonl` | Log do A.5; desde o A.7 só importado (somente leitura), não é mais escrito | ignorado |
 | `backend/data/validation/` | Relatórios do `npm run validate:live` | ignorado |
+
+## Histórico imutável (A.7)
+
+- Análises, eventos, avaliações e correções não podem ser alterados nem apagados: triggers do SQLite recusam `UPDATE`/`DELETE`.
+- Uma mudança de estado é um novo evento; uma correção excepcional é uma nova linha com justificativa, e o original permanece.
+- Campos indisponíveis ficam `NULL`; a origem de cada registro fica em `data_source` (`iq_option_demo`, `migrated:lifecycle.jsonl`; dados sintéticos de teste usam origens próprias e nunca vão para o banco real).
+- Avaliações usam apenas candles fechados da fonte, depois da expiração. Detalhes em [EVALUATION_METHODOLOGY.md](EVALUATION_METHODOLOGY.md).
 
 ## Limitações conhecidas
 
