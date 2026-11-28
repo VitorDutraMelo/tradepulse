@@ -1,6 +1,6 @@
 # Estado do projeto
 
-_Atualizado em 28/11/2026, ao final dos blocos A.3 + A.4._
+_Atualizado em 28/11/2026, ao final dos blocos A.5 + A.6._
 
 Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes automatizados ·
 **Implementado** = código existe sem teste específico · **Parcial** · **Ausente** · **Bloqueado**.
@@ -20,32 +20,35 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 | Estratégia M1 (EMA 9/21, RSI, ADX, ATR) | **Testado** | Regras preservadas; sem validação estatística |
 | Motor M5 (EMA 200, RSI, MACD) | **Parcial** | Experimental; somente GBPUSD-OTC; ação final sempre WAIT (`DELIBERATE_BLOCK`); EMA 200 convergida com 999 velas (A.3); causas de WAIT classificadas; regras sem aprovação (N.8) |
 | Contexto M15 | **Testado** | Alinhado ao fechamento M5, janela contígua, `neutralCause` (A.4); metodologia não aprovada; sem dados reais |
-| Separação de estratégias por timeframe (registro + painel) | **Testado** | Versão ainda não gravada nos registros persistidos |
+| Separação de estratégias por timeframe (registro + painel) | **Testado** | Versão gravada na identidade da análise (A.5) |
+| Ciclo de vida dos sinais (identidade, estados, transições, reinício) | **Testado** | A.5; liquidação automática pendente (A.7); regra financeira pendente (N.1) |
 | Indicadores EMA (inclusive 200), RSI, MACD, ADX, ATR | **Testado** | Validados contra TA-Lib e formas fechadas (A.3); módulo comum, sem cópias no M5 |
-| Histórico CALL/PUT (M1) e validações M5 | **Parcial** | WAIT não registrado; fora da interface |
-| Avaliação WIN/LOSS/DRAW | **Parcial** | Horizonte de 1 vela; sem EXPIRED/NOT_EVALUABLE; liquidação depende de leituras |
+| Histórico CALL/PUT (M1) e validações M5 | **Parcial** | WAIT agora registrado no ciclo de vida (log JSON-lines) e visível no painel (últimas análises); histórico completo e SQLite no A.7 |
+| Avaliação WIN/LOSS/DRAW | **Parcial** | Contrato teórico, EXPIRED e exclusões de atrasados/inválidos implementados (A.5); liquidação automática no A.7 |
 | Estatísticas de desempenho | **Ausente** | |
 | Backtesting | **Ausente** | |
-| Frontend: estado da conexão, atualidade, latência, estratégia | **Testado (visual)** | Verificado no navegador sem credenciais |
-| Frontend: gráfico de candles | **Parcial** | M1 da IQ; M5 agregado de 100 M1 |
-| Frontend: histórico e estatísticas | **Ausente** | |
-| Responsividade | **Implementado** | Sem rolagem horizontal a 375 px |
-| PWA | **Parcial** | Manifest e service worker; somente ícone SVG; instalação não validada |
+| Frontend: conexão, atualidade, latência, estratégia, ciclo de vida, explicações, M15 | **Testado** | 40 testes Vitest + verificação visual em 4 tamanhos (A.6); sem dados reais |
+| Frontend: gráfico de candles | **Testado** | M1 e M5 nativos, eixo temporal real, candle da análise destacado (A.6) |
+| Frontend: histórico e estatísticas | **Parcial** | Últimas análises e histórico de estados; estatísticas no A.7/A.8 |
+| Responsividade | **Testado (visual)** | 1440, 1280, 820 e 390 px sem overflow horizontal (A.6) |
+| PWA | **Parcial** | Service worker nunca responde a API (testado); shell offline com aviso; ícones PNG e instalação no A.10 |
 | Segurança: loopback, CORS, REAL isolado, redação | **Testado** | Acesso remoto não disponível |
 | Documentação permanente | **Implementado** | Este conjunto de documentos |
 | Validação real com IQ Option PRACTICE | **Bloqueado** | Nenhum relatório `validate:live` disponível no repositório; requer o procedimento em TESTING.md |
 
 ## Percentuais (critério da auditoria A.0: 22 itens, 1 / 0,5 / 0)
 
-| Medida | A.0 rev. 1 | A.1/A.2 | Agora (A.3/A.4) |
-|---|---|---|---|
-| Implementação | 11,5 / 22 ≈ 52% | 15,5 / 22 ≈ 70% | **16,5 / 22 ≈ 75%** |
-| Validação funcional real | ≈ 5–10% | ≈ 5–10% | **≈ 5–10%** (nenhuma evidência real nova) |
-| Validação estatística | 0% | 0% | **0%** |
+| Medida | A.0 rev. 1 | A.1/A.2 | A.3/A.4 | Agora (A.5/A.6) |
+|---|---|---|---|---|
+| Implementação | 11,5 / 22 ≈ 52% | 15,5 / 22 ≈ 70% | 16,5 / 22 ≈ 75% | **17,0 / 22 ≈ 77%** |
+| Validação funcional real | ≈ 5–10% | ≈ 5–10% | ≈ 5–10% | **≈ 5–10%** (nenhuma evidência real nova) |
+| Validação estatística | 0% | 0% | 0% | **0%** |
 
-Itens que mudaram em A.3/A.4: Indicadores (0,5 → 1) e M15 (0,5 → 1). M5 continua 0,5 (ação fixa em
-WAIT, um ativo, regras não aprovadas). Qualidade dos dados continua 0,5 (o M1 ainda não verifica
-lacunas). Cálculo detalhado em [reports/A3-A4-RELATORIO.md](reports/A3-A4-RELATORIO.md).
+Item que mudou em A.5/A.6: Gráfico (0,5 → 1). Continuam 0,5: Histórico e Avaliação (contratos e registro
+prontos, liquidação e persistência completas no A.7), Qualidade dos dados (o M1 ainda não verifica lacunas),
+Seleção de ativos e M5 (somente GBPUSD-OTC, N.10) e PWA (A.10). O ciclo de vida (A.5) fortalece itens já
+contados como 1 (Horários e validade, CALL/PUT/WAIT, Explicação). Cálculo detalhado em
+[reports/A5-A6-RELATORIO.md](reports/A5-A6-RELATORIO.md).
 
 ## Decisões pendentes
 
@@ -55,7 +58,7 @@ Situação após A.1/A.2:
 
 | # | Decisão | Situação |
 |---|---|---|
-| N.1 | Regra de entrada e tolerância | **Provisória** aplicada (ADR-0003); falta a aprovação definitiva |
+| N.1 | Regra de entrada e tolerância | **Provisória** aplicada (ADR-0003); contrato de avaliação teórica pronto (A.5); falta a aprovação definitiva |
 | N.2 | Módulo de trading real | Isolado e desmontado; falta decidir a remoção |
 | N.3 | Binance legado / OTCharts | Inalterados |
 | N.4 | Estado do Git | **Resolvido**: clone local em `9144f59` = remoto |
@@ -71,5 +74,5 @@ Situação após A.1/A.2:
 | N.14 | npm ou pnpm | npm mantido (lockfiles do npm) |
 | N.15 | Remover a carência de 90 s | **Resolvido** |
 | N.16 | Painel M5 com o motor novo | **Resolvido** (rotulado experimental) |
-| N.17 | Gráfico M5 nativo | Pendente |
+| N.17 | Gráfico M5 nativo | **Implementado em A.6** (mesmo cache de candles do motor); ratificar |
 | N.18 | Coletor CLI | Mantido sem carência; o agendador do backend é a fonte principal |

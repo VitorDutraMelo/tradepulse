@@ -46,10 +46,28 @@ cd quant-engine && python -m pytest -q && python -m ruff check .
 cd backend && npm test && npm run typecheck && npm run build
 ```
 ```bash
-cd frontend && npm run typecheck && npm run build
+cd frontend && npm test && npm run typecheck && npm run build
 ```
 
-O teste de integração do backend só roda se existir `quant-engine/.venv`.
+O teste de integração do backend só roda se existir `quant-engine/.venv` (pode ser um link para o
+venv; não versionar). O teste de integração do frontend (`frontend/tests/integration/`) importa o
+código do `backend/` e só roda com `backend/node_modules` instalado.
+
+## Invariantes do ciclo de vida (A.5) — não quebrar
+
+- Identidade `estratégia@versão:ATIVO:tf:abertura`; registro idempotente; a primeira publicação vence.
+- `publishedAt`, atraso e validade nunca são recalculados por leituras, F5 ou reinício.
+- Transições só pelas declaradas em `LIFECYCLE_TRANSITIONS`; histórico somente de acréscimo.
+- Direção (CALL/PUT/WAIT) separada do estado; candidatos são sempre experimentais e `operational: false`.
+- Atrasados e inválidos nunca entram em estatística; `countsAsExecutedOperation` é sempre `false`.
+
+## Frontend (A.6) — regras
+
+- Toda decisão de exibição fica em `frontend/src/presentation.ts` (funções puras com testes).
+- Conexão "saudável" só com sessão `CONNECTED` e dados atuais; offline nunca mostra direção.
+- NEUTRAL do M15 por falta de dados nunca é apresentado como conclusão de mercado.
+- Valor ausente aparece como "—"; nunca usar valores fictícios na interface. Fixtures só em testes, rotuladas como sintéticas.
+- Preservar o design escuro existente (`style.css`); não reconstruir a interface.
 
 ## Entrega de cada bloco
 

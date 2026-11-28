@@ -4,19 +4,48 @@
 > provam a lógica com dados simulados; o comportamento com a fonte real ainda precisa ser
 > comprovado pelo procedimento ao final deste documento.
 
-## Resultados atuais (28/11/2026, blocos A.3 + A.4; Node 22.23, Python 3.14.6)
+## Resultados atuais (28/11/2026, blocos A.5 + A.6; Node 22.23, Python 3.14.6)
+
+| Verificação | A.3/A.4 (`0bde55a`) | Depois de A.5/A.6 |
+|---|---|---|
+| Python `pytest` | 334/334 | **344/344** |
+| Python `ruff check` | 0 erros | **0 erros** |
+| Backend `vitest` | 75/75 (17 arquivos) | **117/117 (19 arquivos)** |
+| Backend `tsc --noEmit` e `build` | passa | passa |
+| `scripts/validate-live.ts` (typecheck isolado) | passa | passa |
+| Frontend `vitest` | não existia | **40/40 (5 arquivos)** |
+| Frontend `tsc --noEmit` e `vite build` | passa | passa |
+| Verificação visual (Playwright, 4 tamanhos × 3 cenários) | — | 0 overflow horizontal, 0 erros de JavaScript |
+| **Total automatizado** | 409 | **501** |
+| Validação real IQ Option PRACTICE | não | **não** |
+
+## Cobertura pedida para A.5/A.6
+
+| Tema | Testes |
+|---|---|
+| Identidade única e idempotência | `signal-lifecycle.test.ts` ("analysis identity"), `keeps one stable analysis id…`, integração frontend ("lists the same analysis once…") |
+| Transições válidas e inválidas | matriz completa `only allows the declared forward transitions`, terminais |
+| Expiração | `moves an on-time candidate to AWAITING_EVALUATION at expiration`, `expires a late candidate…` |
+| Candidatos atrasados | `marks a candidate published after the tolerance…`, `classifies M5 WAIT causes and keeps late M5 candidates out…` |
+| Sem alteração retroativa e histórico preservado | `keeps the history append-only and rejects back-dated transitions`, `never dates a refresh transition before…` |
+| Reinício do backend | `restores records and transitions…`, `does not re-date an analysis after a backend restart`, eventos malformados |
+| Desconexão e dados atrasados | `reports the scheduler phase honestly`, `AWAITING_SOURCE_DATA…`, integração ("never shows the old analysis as current after a disconnection") |
+| Dados insuficientes e diagnósticos WAIT | `test_m1_wait_diagnostics.py`, `records an M1 data WAIT…`, `presentation.test.ts` (todas as explicações) |
+| Avaliação experimental | WIN/LOSS/DRAW teórico, indisponível, candle errado, antes da expiração |
+| Integração frontend/backend | `frontend/tests/integration/live-backend.test.ts` (Express real + payload real do motor sobre velas sintéticas) |
+| Offline e PWA | `connectionStatus` offline, painel offline sem ação, `tests/sw.test.ts` (API nunca respondida pelo service worker) |
+| Gráfico | eixo temporal real com lacunas vazias, somente candles fechados, duplicados rejeitados, M5 nativo |
+| Regressão M1 | `test_m1_decision_rules_are_unchanged` + todos os testes anteriores do M1 |
+| Regressão M5/M15 | todos os testes de A.3/A.4 continuam passando sem alteração |
+
+O teste de integração do frontend importa o código do `backend/` e é pulado se `backend/node_modules` não existir.
+
+## Resultados de A.3/A.4 (28/11/2026)
 
 | Verificação | A.1/A.2 (`9c0107c`) | Depois de A.3/A.4 |
 |---|---|---|
-| Python `pytest` | 247/247 | **334/334** |
-| Python `ruff check` | 0 erros | **0 erros** |
-| Backend `vitest` | 70 + 1 pulado (16 arquivos) | **75/75 (17 arquivos)**, inclusive a integração real Node ↔ Python |
-| Backend `tsc --noEmit` e `build` | passa | passa |
-| `scripts/validate-live.ts` (typecheck isolado) | passa | passa |
-| Frontend `tsc --noEmit` e `vite build` | passa | passa (sem alteração de código) |
-| Validação real IQ Option PRACTICE | não | **não** (nenhum relatório disponível; ver relatório A.3/A.4) |
-
-O teste de integração do backend é pulado quando `quant-engine/.venv` não existe; em A.3/A.4 ele foi executado.
+| Python `pytest` | 247/247 | 334/334 |
+| Backend `vitest` | 70 + 1 pulado | 75/75 |
 
 ## Cobertura pedida para A.3/A.4
 
@@ -76,14 +105,28 @@ testes do cache por vela e do serviço de publicação.
 ```powershell
 cd quant-engine; .\.venv\Scripts\python.exe -m pytest; .\.venv\Scripts\python.exe -m ruff check .
 cd ..\backend;  npm test; npm run typecheck; npm run build
-cd ..\frontend; npm run typecheck; npm run build
+cd ..\frontend; npm test; npm run typecheck; npm run build
 ```
 
-## Validação real pelo proprietário
+## Validação real consolidada A.1–A.6 (60 minutos, proprietário, Windows)
 
-Pré-requisito: conta IQ Option com saldo PRACTICE. O TradePulse **não executa ordens**.
+Pré-requisito: conta IQ Option com saldo PRACTICE. O TradePulse **não executa ordens**. Credenciais
+apenas na sessão do terminal do backend; **nunca** no chat, no Git ou em capturas de tela.
 
-1. Terminal 1 (backend), com credenciais **apenas nesta sessão do terminal**:
+### Preparação (5 min)
+
+```powershell
+git pull
+cd backend;  npm ci; cd ..
+cd frontend; npm ci; cd ..
+cd quant-engine; .\.venv\Scripts\python.exe -m pip install -e ".[dev]"; cd ..
+```
+
+Conferir que `quant-engine` passa nos testes (`pytest`) antes da sessão real.
+
+### Execução
+
+1. **Terminal 1 — backend** (credenciais só aqui):
 
    ```powershell
    cd backend
@@ -92,32 +135,52 @@ Pré-requisito: conta IQ Option com saldo PRACTICE. O TradePulse **não executa 
    npm run dev
    ```
 
-2. Terminal 2 (frontend): `cd frontend; npm run dev` e abrir `http://127.0.0.1:5173`.
-   Configurar 2 painéis: `EURUSD-OTC M1` e `GBPUSD-OTC M5 (experimental)`.
-3. Terminal 3 (medição automática, 30 minutos, 2 pares M1 + 1 M5):
+2. **Terminal 2 — frontend:** `cd frontend; npm run dev` e abrir `http://127.0.0.1:5173`.
+   Escolher **2 painéis**: `EURUSD-OTC · M1` e `GBPUSD-OTC · M5 (experimental)`.
+3. **Terminal 3 — medição automática (60 min):**
 
    ```powershell
    cd backend
-   npm run validate:live -- --minutes 30 --pairs EURUSD-OTC:1m,GBPUSD-OTC:1m,GBPUSD-OTC:5m
+   npm run validate:live -- --minutes 60 --pairs EURUSD-OTC:1m,GBPUSD-OTC:1m,GBPUSD-OTC:5m
    ```
 
-4. O script grava `backend/data/validation/live-validation-*.md` e `.json` com:
-   - cada publicação (vela, horário de publicação, latência desde o fechamento, tentativas, estado);
-   - mediana, p95 e máximo da latência;
-   - logins antes e depois (o esperado é **1 login** para toda a sessão);
-   - erros e quantidade de "vela anterior mostrada como atual" (o esperado é **0**);
-   - causas do WAIT do motor M5: `m5WaitCauses`, `m5WaitCategories`, `m5FailedConditions` e `m15NeutralCauses` (A.3);
-   - por publicação M5: janela contígua M5/M15, lacunas M15 e convergência da EMA 200.
-5. Também é possível conferir no painel, a cada fechamento (:00, :05, :10…): o estado volta a
-   "Atualizado" segundos depois do fechamento, e "Dados, horários e latência" mostra a vela nova.
-6. Teste de indisponibilidade: desligar a internet. O painel deve mostrar "Aguardando nova vela" ou o erro da IQ,
-   **nunca** a vela anterior como atual. Ao religar, a sessão reconecta com backoff progressivo.
-7. Enviar à engenharia o arquivo `.md` gerado e `backend/data/runtime/publications.jsonl`
-   (não contêm credenciais; conferir antes de enviar).
+4. **Durante a sessão, conferir no painel e anotar horário e o que viu:**
 
-Critérios de aceitação propostos: mediana ≤ 5 s, p95 ≤ 15 s, 1 login por sessão, 0 velas antigas
-mostradas como atuais, 0 timeouts sem explicação.
+| Minuto | Verificação | Bloco |
+|---|---|---|
+| 0–5 | Ícone de conexão "IQ Option PRACTICE conectada"; Conta PRACTICE | A.1 |
+| a cada fechamento | O estado volta a "Atualizado" segundos após :00 (M1) e :00/:05 (M5); a latência total aparece | A.2 |
+| a cada fechamento | O candle destacado no gráfico é o candle da análise ("Gráfico e análise no mesmo candle") | A.6 |
+| qualquer | Painel M5: EMA 200 "Convergida" ou "Em aquecimento"; contexto M15 com horário de referência | A.3/A.4 |
+| qualquer WAIT | A explicação mostra a causa e as regras que falharam | A.3/A.5 |
+| qualquer CALL/PUT | Estado "Candidato publicado na tolerância" ou "Candidato atrasado"; contagem até a expiração; após a expiração vira "aguardando avaliação" ou "expirado" | A.5 |
+| 20 | Pressionar **F5** duas vezes: o id da análise e o horário de publicação **não mudam** | A.5 |
+| 30 | **Reiniciar o backend** (Ctrl+C e `npm run dev` de novo). Depois que voltar: o mesmo candle mantém o mesmo id e o mesmo horário de publicação; nenhum registro duplicado no histórico | A.5 |
+| 40 | **Desligar a internet por 2 minutos:** aviso "Navegador sem internet", nenhuma direção exibida, ícone vermelho; ao religar, reconexão com backoff e volta a "Atualizado" | A.1/A.6 |
+| 50 | Celular na mesma rede **não é suportado** (backend só em loopback, N.13): não testar | — |
 
-Critérios adicionais para A.3/A.4 (M5): toda publicação com `waitCategory`; a leitura de 999 velas M5 + 999
-M15 dentro da tolerância provisória de 30 s; `ema200Convergence = CONVERGED` sempre que a série contígua
-tiver 661 velas ou mais; frequência de `M15_CONTEXT_DATA_INSUFFICIENT` e de lacunas M15 registrada.
+5. **Ao final**, enviar à engenharia (conferir antes que não há credenciais):
+   - `backend/data/validation/live-validation-*.md` e `.json`;
+   - `backend/data/runtime/publications.jsonl` e `backend/data/runtime/lifecycle.jsonl`;
+   - as anotações da tabela acima e capturas de tela do painel (sem dados pessoais).
+
+### O que o relatório automático mede
+
+- Cada publicação: candle, `analysisId`, estado do ciclo de vida, fase do agendador, latência, tentativas, ação e status.
+- Mediana, p95 e máximo da latência desde o fechamento; logins antes e depois; reinícios do worker.
+- Erros e "candle anterior mostrado como atual".
+- Causas do WAIT M5 (`m5WaitCauses`, `m5WaitCategories`, `m5FailedConditions`, `m15NeutralCauses`) e convergência da EMA 200.
+- `lifecycleStates` e `duplicateAnalysisIds`.
+
+### Critérios de aceitação propostos
+
+| Critério | Valor |
+|---|---|
+| Latência fechamento → publicação | mediana ≤ 5 s, p95 ≤ 15 s (M1); p95 ≤ 30 s (M5, leitura de 999 + 999 candles) |
+| Logins | 1 por sessão do backend (+1 após o reinício manual) |
+| Candle anterior mostrado como atual | 0 |
+| `duplicateAnalysisIds` | 0 |
+| Toda publicação M5 com `waitCategory` | 100% |
+| Após F5 e após reinício | mesmo `analysisId` e mesmo `publishedAt` |
+| Offline | nenhuma direção exibida enquanto offline |
+| Timeouts sem explicação | 0 |

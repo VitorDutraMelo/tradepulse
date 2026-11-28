@@ -10,3 +10,4 @@
 | [0006](0006-runtime-data-out-of-git.md) | Dados de execução fora do Git; persistência JSON mantida | Aceita (A.1); SQLite pendente (N.7) |
 | [0007](0007-ema200-warmup-and-contiguous-window.md) | Aquecimento da EMA 200 (999 velas) e janela contígua de análise | Aceita (A.3); mínimo definitivo em N.8 |
 | [0008](0008-m15-alignment-and-wait-taxonomy.md) | Alinhamento M5 ↔ M15 e classificação das causas de WAIT | Aceita (A.3/A.4) |
+| [0009](0009-signal-lifecycle-registry.md) | Registro do ciclo de vida das análises | Aceita (A.5) |

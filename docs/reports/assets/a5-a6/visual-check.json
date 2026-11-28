@@ -1,0 +1,146 @@
+[
+  {
+    "scenario": "real-no-credentials",
+    "name": "desktop",
+    "w": 1440,
+    "overflow": 0,
+    "kinds": [
+      "CREDENTIALS_MISSING",
+      "CREDENTIALS_MISSING"
+    ],
+    "conn": "CREDENTIALS_MISSING",
+    "errors": []
+  },
+  {
+    "scenario": "real-no-credentials",
+    "name": "notebook",
+    "w": 1280,
+    "overflow": 0,
+    "kinds": [
+      "CREDENTIALS_MISSING",
+      "CREDENTIALS_MISSING"
+    ],
+    "conn": "CREDENTIALS_MISSING",
+    "errors": []
+  },
+  {
+    "scenario": "real-no-credentials",
+    "name": "tablet",
+    "w": 820,
+    "overflow": 0,
+    "kinds": [
+      "CREDENTIALS_MISSING",
+      "CREDENTIALS_MISSING"
+    ],
+    "conn": "CREDENTIALS_MISSING",
+    "errors": []
+  },
+  {
+    "scenario": "real-no-credentials",
+    "name": "phone",
+    "w": 390,
+    "overflow": 0,
+    "kinds": [
+      "CREDENTIALS_MISSING",
+      "CREDENTIALS_MISSING"
+    ],
+    "conn": "CREDENTIALS_MISSING",
+    "errors": []
+  },
+  {
+    "scenario": "synthetic",
+    "name": "desktop",
+    "w": 1440,
+    "overflow": 0,
+    "kinds": [
+      "STRATEGY_NOT_ALIGNED",
+      "DELIBERATE_BLOCK"
+    ],
+    "conn": "CONNECTED",
+    "errors": []
+  },
+  {
+    "scenario": "synthetic",
+    "name": "notebook",
+    "w": 1280,
+    "overflow": 0,
+    "kinds": [
+      "STRATEGY_NOT_ALIGNED",
+      "DELIBERATE_BLOCK"
+    ],
+    "conn": "CONNECTED",
+    "errors": []
+  },
+  {
+    "scenario": "synthetic",
+    "name": "tablet",
+    "w": 820,
+    "overflow": 0,
+    "kinds": [
+      "STRATEGY_NOT_ALIGNED",
+      "DELIBERATE_BLOCK"
+    ],
+    "conn": "CONNECTED",
+    "errors": []
+  },
+  {
+    "scenario": "synthetic",
+    "name": "phone",
+    "w": 390,
+    "overflow": 0,
+    "kinds": [
+      "STRATEGY_NOT_ALIGNED",
+      "DELIBERATE_BLOCK"
+    ],
+    "conn": "CONNECTED",
+    "errors": []
+  },
+  {
+    "scenario": "offline",
+    "name": "desktop",
+    "w": 1440,
+    "overflow": 0,
+    "kinds": [
+      "BROWSER_OFFLINE",
+      "BROWSER_OFFLINE"
+    ],
+    "conn": "BROWSER_OFFLINE",
+    "errors": []
+  },
+  {
+    "scenario": "offline",
+    "name": "notebook",
+    "w": 1280,
+    "overflow": 0,
+    "kinds": [
+      "BROWSER_OFFLINE",
+      "BROWSER_OFFLINE"
+    ],
+    "conn": "BROWSER_OFFLINE",
+    "errors": []
+  },
+  {
+    "scenario": "offline",
+    "name": "tablet",
+    "w": 820,
+    "overflow": 0,
+    "kinds": [
+      "BROWSER_OFFLINE",
+      "BROWSER_OFFLINE"
+    ],
+    "conn": "BROWSER_OFFLINE",
+    "errors": []
+  },
+  {
+    "scenario": "offline",
+    "name": "phone",
+    "w": 390,
+    "overflow": 0,
+    "kinds": [
+      "BROWSER_OFFLINE",
+      "BROWSER_OFFLINE"
+    ],
+    "conn": "BROWSER_OFFLINE",
+    "errors": []
+  }
+]

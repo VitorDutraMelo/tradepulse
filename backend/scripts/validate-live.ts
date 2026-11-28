@@ -31,7 +31,19 @@ const pairs: Pair[] = argument("pairs", "EURUSD-OTC:1m,GBPUSD-OTC:1m,GBPUSD-OTC:
   });
 
 async function getJson(url: string): Promise<any> {
-  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  let response: Response;
+
+  try {
+    response = await fetch(url, { headers: { Accept: "application/json" } });
+  } catch (error) {
+    // Backend down (e.g. the manual restart in the 60-minute procedure):
+    // recorded as an error, the measurement keeps running.
+    return {
+      status: 0,
+      body: { error: { code: "BACKEND_UNREACHABLE", message: error instanceof Error ? error.message : String(error) } },
+    };
+  }
+
   const body = await response.json().catch(() => ({}));
   return { status: response.status, body };
 }

@@ -2,6 +2,31 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [Blocos A.5 + A.6] — 2026-11-28 — branch `feat/tradepulse-v2-frontend`
+
+### Adicionado
+- Backend: `AnalysisLifecycleRegistry` (identidade `estratégia@versão:ativo:tf:candle`, registro idempotente,
+  transições declaradas, histórico somente de acréscimo, detecção de publicação inválida, contrato de avaliação
+  teórica, log JSON-lines `data/runtime/lifecycle.jsonl` restaurado no início). ADR-0009.
+- `/live`: `cycle.phase`, `publication.analysisId`, `publication.lifecycle`, status `INVALID`.
+- `GET /api/v1/iq-option/demo/lifecycle`.
+- M1: `waitCategory` e `failedConditions` em todo WAIT (regras inalteradas).
+- Frontend: componente `MarketPanel`, regras de apresentação (`presentation.ts`), explicação das causas de WAIT,
+  contexto M15 com referência temporal, indicadores com aquecimento e filtros adicionais identificados,
+  contagens até a expiração e o próximo fechamento, histórico das análises, estado de conexão honesto e aviso offline.
+- Frontend: Vitest (40 testes), incluindo integração real com o backend Express.
+- Procedimento consolidado de validação real A.1–A.6 (60 min) em `docs/TESTING.md`.
+
+### Alterado
+- A validade exibida vem do primeiro registro da análise; atualizar a página ou reiniciar o backend não a reinicia.
+- Gráfico M5 nativo (antes agregado de M1, N.17), eixo temporal real com lacunas vazias, candle da análise destacado.
+- `/demo/candles` aceita `5m`.
+- Service worker: nunca responde a API; armazena só os arquivos estáticos com hash.
+- `validate:live`: registra estados do ciclo de vida, ids duplicados e não para se o backend reiniciar.
+
+### Inalterado (comprovado por teste)
+- Regras, limites e textos de decisão do M1, do M5 e do M15; tolerâncias provisórias de 10 s e 30 s.
+
 ## [Blocos A.3 + A.4] — 2026-11-28 — branch `feat/tradepulse-v2-frontend`
 
 ### Adicionado

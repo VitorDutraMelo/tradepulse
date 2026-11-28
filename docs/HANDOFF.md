@@ -1,6 +1,6 @@
 # Handoff — continuidade do desenvolvimento
 
-_Atualizado em 28/11/2026, após a publicação de A.3 + A.4._
+_Atualizado em 28/11/2026, após a publicação de A.5 + A.6._
 
 ## Onde o projeto está
 
@@ -8,47 +8,58 @@ _Atualizado em 28/11/2026, após a publicação de A.3 + A.4._
 |---|---|
 | Repositório | `VitorDutraMelo/tradepulse` |
 | Branch de desenvolvimento | `feat/tradepulse-v2-frontend` |
-| Último bloco entregue | **A.3 + A.4** (integridade matemática M5 e contexto M15) |
-| Checkpoint anterior | `9c0107c` (A.1 + A.2) |
-| Estado | Publicado; **aguardando revisão da engenharia**. Não iniciar o próximo bloco antes dela |
+| Último bloco entregue | **A.5 + A.6** (ciclo de vida dos sinais e integração completa do frontend) |
+| Checkpoints anteriores | `0bde55a` (A.3 + A.4), `9c0107c` (A.1 + A.2) |
+| Estado | Publicado; **aguardando revisão da engenharia**. Não iniciar o A.7 antes dela |
+| Próximo ponto exato | Revisão de A.5/A.6 → validação real de 60 min (TESTING.md) → A.7 |
 
-Relatórios: [reports/A1-A2-RELATORIO.md](reports/A1-A2-RELATORIO.md), [reports/A3-A4-RELATORIO.md](reports/A3-A4-RELATORIO.md).
-Estado detalhado: [PROJECT_STATUS.md](PROJECT_STATUS.md). Roadmap oficial e divergência de numeração: [ROADMAP.md](ROADMAP.md).
+Relatórios: [A1-A2](reports/A1-A2-RELATORIO.md), [A3-A4](reports/A3-A4-RELATORIO.md), [A5-A6](reports/A5-A6-RELATORIO.md).
+Estado detalhado: [PROJECT_STATUS.md](PROJECT_STATUS.md). Roadmap oficial: [ROADMAP.md](ROADMAP.md).
 
 ## Números atuais
 
 | Medida | Valor |
 |---|---|
-| Testes Python | 334/334, ruff limpo |
-| Testes backend | 75/75 (inclui a integração Node ↔ Python) |
-| Frontend | typecheck e build aprovados (sem testes automatizados) |
-| Implementação | 16,5 / 22 ≈ 75% |
+| Testes Python | 344/344, ruff limpo |
+| Testes backend | 117/117 (inclui a integração Node ↔ Python) |
+| Testes frontend | 40/40 (Vitest, inclui integração frontend ↔ backend real) |
+| Total automatizado | 501 |
+| Implementação | 17 / 22 ≈ 77% |
 | Validação real | ≈ 5–10% |
 | Validação estatística | 0% |
 
-## O que A.3/A.4 mudou (resumo)
+## Mapa rápido do código
 
-- M5 e M15 leem 999 velas; os indicadores usam só a janela contígua mais recente (mínimo de 250). A semente da EMA 200 pesa 0,034% em vez de 55% (ADR-0007).
-- O M15 só usa velas fechadas até o fechamento da vela M5 de referência (ADR-0008).
-- Decisões M5 com `waitCategory`, `failedConditions` e `actionBlock`; o M15 informa `neutralCause`.
-- Indicadores validados contra TA-Lib e formas fechadas; o M5 usa os módulos comuns.
-- Nenhuma regra estratégica alterada (provado contra a cópia congelada de `9c0107c`).
+| Área | Arquivo |
+|---|---|
+| Ciclo de vida (estados, identidade, persistência, avaliação) | `backend/src/modules/iq-gateway/signal-lifecycle.ts` |
+| Agendador, fases, publicação, view `/live` | `backend/src/modules/iq-gateway/live-analysis.service.ts` |
+| Rotas `/live`, `/lifecycle`, `/status` | `backend/src/modules/iq-gateway/iq-gateway.router.ts` |
+| Motor M5 / contexto M15 | `quant-engine/app/cli/get_iq_option_demo_m5_signal.py`, `iq_option_demo_m15_context.py` |
+| Estratégia M1 | `quant-engine/app/strategies/iq_option_trend_strategy.py` |
+| Regras de exibição | `frontend/src/presentation.ts` |
+| Cartão do mercado | `frontend/src/components/MarketPanel.tsx` |
+| Gráfico | `frontend/src/components/charts/CandlestickChart.tsx` |
+| Service worker | `frontend/public/sw.js` |
 
 ## Pendências imediatas
 
-1. **Revisão da engenharia** do relatório A.3/A.4.
-2. **Homologação real pelo proprietário:** `cd backend` e `npm run validate:live -- --minutes 60 --pairs EURUSD-OTC:1m,GBPUSD-OTC:1m,GBPUSD-OTC:5m`. Os relatórios ficam em `backend/data/validation/` (fora do Git) e precisam ser enviados ao Claude. Mede latência, logins, causas reais de WAIT e o custo de ler 999 velas.
-3. **Decisões da engenharia:** N.8 (regras M5/M15: exigir EMA convergida com 661 velas? ratificar a contiguidade só na janela usada? ADX/ATR? inclinação M15), N.1, N.7, N.10, N.13.
+1. **Revisão da engenharia** do relatório A.5/A.6.
+2. **Validação real consolidada A.1–A.6** pelo proprietário (60 min, Windows): [TESTING.md](TESTING.md). Enviar `live-validation-*.md/.json`, `publications.jsonl`, `lifecycle.jsonl` e anotações. Nenhum relatório real existe ainda.
+3. **Decisões:** N.1 (regra financeira de entrada/avaliação), N.8 (regras M5/M15), N.10 (ativos M5), N.13 (acesso remoto), N.17 (ratificar o gráfico M5 nativo), N.7 (SQLite, no A.7).
 
 ## Próximo bloco proposto (somente após aprovação)
 
-A.7 — Histórico e avaliação (WAIT registrado com causas, versão da estratégia, EXPIRED/NOT_EVALUABLE, liquidação autônoma, SQLite).
+**A.7 — Histórico e avaliação:** liquidar automaticamente os registros `AWAITING_EVALUATION` com o candle de
+entrada (o contrato `evaluate()` já existe e é testado), SQLite a partir do log de eventos, unificar o
+`tracking` legado do M1, rotação do log, estatísticas básicas com tamanho de amostra e intervalo de confiança.
 
 ## Ambiente para uma nova sessão do Claude
 
-- Python 3.14 (`uv python install 3.14`; `pip install -e ".[dev]"` em `quant-engine/`). TA-Lib e numpy são opcionais (regenerar fixtures e teste de comparação ao vivo).
+- Python 3.14 (`uv python install 3.14`; `pip install -e ".[dev]"` em `quant-engine/`). TA-Lib e numpy são opcionais.
 - `npm ci` em `backend/` e `frontend/`.
-- Para o teste de integração do backend, `quant-engine/.venv` precisa existir (pode ser um link para o venv). Não versionar esse link.
+- Teste de integração do backend: `quant-engine/.venv` precisa existir (link para o venv; não versionar).
+- Verificação visual: `npx tsx src/server.ts` no backend (sem credenciais = estado honesto "credenciais ausentes") e `npx vite` no frontend; Playwright está disponível em ambientes de nuvem.
 - Push: `git -c push.negotiate=true push -u origin feat/tradepulse-v2-frontend`.
 
 ## Histórico de publicação
@@ -56,4 +67,5 @@ A.7 — Histórico e avaliação (WAIT registrado com causas, versão da estrat�
 | Data | Commits | Observação |
 |---|---|---|
 | 26/11/2026 | até `9c0107c` | A.1 + A.2 |
-| 28/11/2026 | `0d63246`, `edaa264`, `f2cfcbe`, `d91e306`, `9a15e81` e o commit deste handoff | A.3 + A.4. O primeiro push falhou com HTTP 403 (integração GitHub sem acesso de escrita) e foi publicado depois que o proprietário conectou o GitHub. O bundle de contingência foi preservado fora do repositório |
+| 28/11/2026 | `0d63246` … `0bde55a` | A.3 + A.4 (o primeiro push falhou com 403 e foi publicado depois que o GitHub foi conectado) |
+| 28/11/2026 | `f5c3ca3`, `542ca48`, `36b22da` e os commits de documentação | A.5 + A.6 |

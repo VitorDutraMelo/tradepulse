@@ -52,6 +52,23 @@ Erros seguem `{ "error": { "code": string, "message": string } }`.
 Códigos HTTP: `400` (parâmetros), `422` (`STRATEGY_NOT_AVAILABLE_FOR_SYMBOL|TIMEFRAME`),
 `429` (`LIVE_SUBSCRIPTION_LIMIT`), `503` (gateway parado).
 
+### Acréscimos de A.5 ao `/live`
+
+- `cycle.phase`: fase do agendador (`NOT_STARTED`, `AWAITING_CANDLE_CLOSE`, `COLLECTING_AND_ANALYZING`,
+  `AWAITING_SOURCE_DATA`, `SOURCE_DATA_NOT_PUBLISHED`, `CONNECTION_FAILURE`, `ANALYSIS_FAILURE`).
+- `publication.analysisId`: identidade estável `estratégia@versão:ATIVO:tf:abertura`.
+- `publication.lifecycle`: registro completo do ciclo de vida (estado, direção, `waitCategory`,
+  `failedConditions`, `timeline`, `prices`, `timeliness`, `evaluation`, `history`, `current`).
+  Definição em [SIGNAL_LIFECYCLE.md](SIGNAL_LIFECYCLE.md).
+- `publication.publishedAt` e `signal.publicationDelayMs`/`timeliness` vêm do **primeiro** registro do id.
+- `signal.status` ganhou o valor `INVALID`.
+
+### `GET /api/v1/iq-option/demo/lifecycle?symbol=&timeframe=&limit=` (A.5)
+
+- Todos os parâmetros são opcionais; `limit` de 1 a 200 (padrão 20). `400 INVALID_LIFECYCLE_REQUEST` se inválidos.
+- `{ data: { records: LifecycleRecord[] } }`, candle mais recente primeiro. Fonte: memória do backend,
+  restaurada do log `data/runtime/lifecycle.jsonl` na inicialização.
+
 ### `GET /api/v1/iq-option/demo/status`
 
 `{ data: { gateway: {workerState, workerPid, workerStarts, workerCrashes, queue, requests, lastErrorCode, session, nextRestartAt}, clockOffsetMs, publications, subscriptions[] } }`.
@@ -67,7 +84,7 @@ reconexão e o desvio do relógio. **Nunca contém e-mail, senha, token ou ssid.
 | Endpoint | Mudança |
 |---|---|
 | `GET /demo/market-analysis` | Mesmo contrato; usa a sessão persistente. `entryTime` = fechamento da vela de referência |
-| `GET /demo/candles` | Mesmo contrato; servido pelo cache de candles |
+| `GET /demo/candles` | Servido pelo cache de candles. Desde A.6 aceita `timeframe=1m` ou `5m` (M5 nativo, mesmo cache do motor M5) |
 | `GET /demo/m5-sync` | Mesmo contrato; usa a sessão persistente |
 | `GET /demo/m5-signal` | Contrato original **mais** o campo `live` (dataState, strategy, publication). `state` é recalculado na leitura; aguarda até 20 s pela análise em andamento. Campos opcionais A.3/A.4 abaixo |
 | `GET /demo/m5-validations`, `/demo/binary-signals`, `/demo/analyses` | Sem mudança (leitura de arquivos locais) |
@@ -80,6 +97,7 @@ Todos opcionais no esquema do backend (registros anteriores continuam válidos).
 
 | Caminho | Conteúdo |
 |---|---|
+| (M1) `waitCategory`, `failedConditions` | A.5: `DATA`, `TEMPORAL` ou `STRATEGY_FILTER` e a regra que falhou (`null`/`[]` para CALL/PUT); opcionais |
 | `decision.actionBlock` | `EXPERIMENTAL_ENGINE_ACTION_FIXED_TO_WAIT` |
 | `decision.waitCategory` | `DATA`, `TEMPORAL`, `STRATEGY_FILTER` ou `DELIBERATE_BLOCK` |
 | `decision.failedConditions` | Ids das regras que falharam (lista em TRADING_STRATEGIES.md) |
