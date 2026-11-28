@@ -142,7 +142,7 @@ function parseClosedCandle(
   };
 }
 
-function normalizeM1(
+export function normalizeClosedCandles(
   raw: unknown
 ): IqCandle[] {
   if (!Array.isArray(raw)) {
@@ -302,9 +302,11 @@ export async function getIqOptionDemoCandles(
     );
   }
 
+  // A.6: native candles for both timeframes (M5 comes from the same
+  // backend candle cache the M5 engine reads; no client-side aggregation).
   const params = new URLSearchParams({
     symbol,
-    timeframe: "1m",
+    timeframe,
     limit: String(limit),
   });
 
@@ -368,11 +370,11 @@ export async function getIqOptionDemoCandles(
     data.venue !== "iq" ||
     data.accountMode !== "PRACTICE" ||
     data.symbol !== symbol ||
-    data.timeframe !== "1m"
+    data.timeframe !== timeframe
   ) {
     throw new IqCandleRequestError(
       "response",
-      "Fonte, ativo ou periodo da resposta nao corresponde a IQ Option PRACTICE M1."
+      "Fonte, ativo ou periodo da resposta nao corresponde ao pedido."
     );
   }
 
@@ -388,12 +390,7 @@ export async function getIqOptionDemoCandles(
     );
   }
 
-  const m1 = normalizeM1(data.candles);
-
-  const candles =
-    timeframe === "5m"
-      ? aggregateM1ToM5(m1)
-      : m1;
+  const candles = normalizeClosedCandles(data.candles);
 
   return {
     candles: candles.slice(-60),
@@ -402,6 +399,6 @@ export async function getIqOptionDemoCandles(
     accountMode: "PRACTICE",
     symbol,
     timeframe,
-    derivedFromM1: timeframe === "5m",
+    derivedFromM1: false,
   };
 }
