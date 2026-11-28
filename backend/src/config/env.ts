@@ -55,6 +55,10 @@ const envSchema = z.object({
   PUBLICATION_LOG_PATH: z.string().default("data/runtime/publications.jsonl"),
   /* A.5: append-only lifecycle event log (survives backend restarts). */
   LIFECYCLE_STORE_PATH: z.string().default("data/runtime/lifecycle.jsonl"),
+  /* A.7: SQLite history database (empty = disabled). Outside Git. */
+  HISTORY_DB_PATH: z.string().default("data/history/tradepulse.sqlite"),
+  /* A.7: experimental automatic settlement of on-time candidates. */
+  SETTLEMENT_MODE: z.enum(["experimental", "off"]).default("experimental"),
 });
 
 const parsedEnvironment = envSchema.safeParse(process.env);
@@ -79,6 +83,8 @@ export const env = {
     rawEnvironment.PUBLICATION_LOG_PATH.trim() === ""
       ? null
       : path.resolve(rawEnvironment.PUBLICATION_LOG_PATH),
+  HISTORY_DB_PATH:
+    rawEnvironment.HISTORY_DB_PATH.trim() === "" ? null : path.resolve(rawEnvironment.HISTORY_DB_PATH),
   LIFECYCLE_STORE_PATH:
     rawEnvironment.LIFECYCLE_STORE_PATH.trim() === ""
       ? null

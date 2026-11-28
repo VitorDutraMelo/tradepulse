@@ -51,3 +51,8 @@ backend/data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# A.7 history databases (real data stays local)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

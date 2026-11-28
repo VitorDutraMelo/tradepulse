@@ -1,13 +1,27 @@
+import path from "node:path";
+
 import { app, type AppServices } from "./app";
+import { importLifecycleJsonl } from "./modules/history/jsonl-import";
 import { env } from "./config/env";
 import { jsonLogger } from "./modules/iq-gateway/logger";
 
 const services = app.locals.services as AppServices;
 
-// A.5: restore lifecycle records before serving, so a restart neither
-// duplicates an analysis nor re-dates its publication.
-void services.liveAnalysis.lifecycle.load().then((result) => {
-  jsonLogger("info", "lifecycle_store_loaded", result);
+// A.5/A.7: import the A.5 JSON-lines log into SQLite (idempotent, the file is
+// only read), restore lifecycle records, then resume pending settlements.
+async function restoreHistory(): Promise<void> {
+  if (services.historyDb && services.historyStore && env.LIFECYCLE_STORE_PATH) {
+    const result = await importLifecycleJsonl(services.historyDb, services.historyStore, env.LIFECYCLE_STORE_PATH);
+    jsonLogger("info", "lifecycle_jsonl_import", { ...result, sourcePath: path.basename(result.sourcePath) });
+  }
+
+  const loaded = await services.liveAnalysis.lifecycle.load();
+  jsonLogger("info", "lifecycle_store_loaded", loaded);
+  services.settlement?.start();
+}
+
+void restoreHistory().catch((error) => {
+  jsonLogger("error", "history_restore_failed", { error: error instanceof Error ? error.message : String(error) });
 });
 
 const server = app.listen(env.PORT, env.HOST, () => {
@@ -27,8 +41,10 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   jsonLogger("info", "api_stopping", { signal });
 
+  services.settlement?.stop();
   services.liveAnalysis.stop();
   await services.liveAnalysis.lifecycle.flush();
+  services.historyDb?.close();
   await services.gatewayWorker.shutdown();
 
   server.close(() => {

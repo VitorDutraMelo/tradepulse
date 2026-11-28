@@ -56,6 +56,12 @@ export type CyclePhase =
 
 const CONNECTION_ERROR_PREFIXES = ["IQ_OPTION_", "GATEWAY_"];
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 export type Publication = {
   analysisId: string;
   strategyId: string;
@@ -532,6 +538,21 @@ export class LiveAnalysisService {
         mainFetch && typeof mainFetch.observedQuote === "object"
           ? (mainFetch.observedQuote as Record<string, unknown>)
           : null,
+      // A.7: facts stored once with the analysis in the history database.
+      details: {
+        reasons: extracted.reasons,
+        indicators: asRecord(payload.indicators),
+        indicatorQuality: asRecord(payload.indicatorQuality),
+        contextM15: asRecord(payload.contextM15),
+        dataQuality: asRecord(payload.dataQuality) ?? (payload.lastClosedCandle ? { lastClosedCandle: payload.lastClosedCandle } : null),
+        diagnostics: decisionDiagnostics(payload),
+        totalLatencyFromCloseMs: timing.totalLatencyFromCloseMs,
+        collectionLatencyMs: timing.collectionLatencyMs,
+        processingLatencyMs: timing.processingLatencyMs,
+        attempts: cycle.attempts,
+        dataSource: typeof payload.source === "string" ? payload.source : "iq_option_demo",
+        accountMode: "PRACTICE",
+      },
     });
 
     const publication: Publication = {

@@ -15,6 +15,10 @@ import { createPythonWorkerSpawner, GatewayWorker } from "./modules/iq-gateway/g
 import { createIqGatewayRouter } from "./modules/iq-gateway/iq-gateway.router";
 import { LiveAnalysisService } from "./modules/iq-gateway/live-analysis.service";
 import { AnalysisLifecycleRegistry } from "./modules/iq-gateway/signal-lifecycle";
+import { openHistoryDatabase, type HistoryDatabase } from "./modules/history/database";
+import { createHistoryRouter } from "./modules/history/history.router";
+import { SettlementService } from "./modules/history/settlement.service";
+import { SqliteLifecycleStore } from "./modules/history/sqlite-lifecycle-store";
 import { jsonLogger, silentLogger } from "./modules/iq-gateway/logger";
 import { createIqOptionSignalRouter } from "./modules/iq-option-signals/iq-option-signal.router";
 import { createMarketAnalysisRouter } from "./modules/market-analysis/market-analysis.router";
@@ -46,11 +50,16 @@ type AppDependencies = {
   quantEngineMarketDataClient?: QuantEngineMarketDataClient;
   gatewayWorker?: GatewayWorker;
   liveAnalysis?: LiveAnalysisService;
+  /** A.7: history database; ``null`` disables it. Tests default to none. */
+  historyDb?: HistoryDatabase | null;
 };
 
 export type AppServices = {
   gatewayWorker: GatewayWorker;
   liveAnalysis: LiveAnalysisService;
+  historyDb: HistoryDatabase | null;
+  historyStore: SqliteLifecycleStore | null;
+  settlement: SettlementService | null;
 };
 
 export function createApp(dependencies: AppDependencies = {}) {
@@ -74,6 +83,14 @@ export function createApp(dependencies: AppDependencies = {}) {
       logger,
     });
 
+  const historyDb =
+    dependencies.historyDb !== undefined
+      ? dependencies.historyDb
+      : env.NODE_ENV === "test" || !env.HISTORY_DB_PATH
+        ? null
+        : openHistoryDatabase(env.HISTORY_DB_PATH);
+  const historyStore = historyDb ? new SqliteLifecycleStore(historyDb) : null;
+
   const liveAnalysis =
     dependencies.liveAnalysis ??
     new LiveAnalysisService(gatewayWorker, {
@@ -85,6 +102,9 @@ export function createApp(dependencies: AppDependencies = {}) {
       subscriptionTtlMs: env.IQ_LIVE_SUBSCRIPTION_TTL_MS,
       publicationLogPath: env.NODE_ENV === "test" ? null : env.PUBLICATION_LOG_PATH,
       lifecycle: new AnalysisLifecycleRegistry({
+        // A.7: SQLite is the source of truth when enabled; the A.5 JSON-lines
+        // log is then only an import source (read, never modified).
+        store: historyStore,
         storePath: env.NODE_ENV === "test" ? null : env.LIFECYCLE_STORE_PATH,
         onPersistError: (error) =>
           logger("warn", "lifecycle_store_write_failed", {
@@ -124,7 +144,20 @@ export function createApp(dependencies: AppDependencies = {}) {
   const quantEngineMarketDataClient =
     dependencies.quantEngineMarketDataClient ?? defaultQuantEngineClient;
 
-  app.locals.services = { gatewayWorker, liveAnalysis } satisfies AppServices;
+  const settlement = historyDb
+    ? new SettlementService(gatewayWorker, liveAnalysis.lifecycle, historyStore, {
+        mode: env.SETTLEMENT_MODE,
+        logger,
+      })
+    : null;
+
+  app.locals.services = {
+    gatewayWorker,
+    liveAnalysis,
+    historyDb,
+    historyStore,
+    settlement,
+  } satisfies AppServices;
 
   app.disable("x-powered-by");
   app.use(helmet());
@@ -156,6 +189,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.use("/api/v1/market-data", createMarketDataRouter(quantEngineMarketDataClient));
   app.use("/api/v1/iq-option/signals", createIqOptionSignalRouter(quantEngineIqOptionSignalClient));
 
+  app.use("/api/v1/iq-option/demo/history", createHistoryRouter(historyDb, settlement));
   app.use("/api/v1/iq-option/demo", createIqGatewayRouter(liveAnalysis));
 
   app.use(

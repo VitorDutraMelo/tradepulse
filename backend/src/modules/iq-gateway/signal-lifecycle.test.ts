@@ -152,7 +152,8 @@ describe("transitions", () => {
         const registry = new AnalysisLifecycleRegistry();
         const { record } = registry.register(input());
         record.state = from; // force the starting state for the matrix
-        const attempt = () => registry.transition(record.analysisId, to, CLOSE + 2 * MINUTE, "test");
+        const evaluation = to === "EVALUATED" ? { ...record.evaluation, status: "UNAVAILABLE" as const } : undefined;
+        const attempt = () => registry.transition(record.analysisId, to, CLOSE + 2 * MINUTE, "test", evaluation);
 
         if (LIFECYCLE_TRANSITIONS[from].includes(to)) {
           expect(attempt).not.toThrow();
@@ -217,10 +218,10 @@ describe("transitions", () => {
 
 describe("theoretical evaluation contract", () => {
   it.each([
-    ["CALL", 1.2, "WIN"],
-    ["CALL", 1.0, "LOSS"],
-    ["PUT", 1.0, "WIN"],
-    ["PUT", 1.2, "LOSS"],
+    ["CALL", 1.2, "FAVORABLE"],
+    ["CALL", 1.0, "UNFAVORABLE"],
+    ["PUT", 1.0, "FAVORABLE"],
+    ["PUT", 1.2, "UNFAVORABLE"],
     ["CALL", 1.1, "DRAW"],
   ] as const)("%s settled at %s is a theoretical %s", (direction, settlement, outcome) => {
     expect(theoreticalOutcome(direction, 1.1, settlement)).toBe(outcome);
@@ -239,7 +240,14 @@ describe("theoretical evaluation contract", () => {
       countsAsExecutedOperation: false,
       includedInExperimentalStatistics: true,
       observed: { available: false, reason: "NO_ORDER_IS_EVER_EXECUTED" },
-      theoretical: { referencePrice: 1.1, settlementPrice: 1.15, outcome: "WIN", settlementCandleId: `EURUSD-OTC:1m:${CLOSE / 1000}` },
+      methodologyVersion: "exp-close-to-close-1candle@1",
+      theoretical: {
+        referencePrice: 1.1,
+        settlementPrice: 1.15,
+        outcome: "FAVORABLE",
+        settlementCandleId: `EURUSD-OTC:1m:${CLOSE / 1000}`,
+        settlementCandleCloseTime: "2026-11-28T12:01:00.000Z",
+      },
     });
   });
 
@@ -252,6 +260,23 @@ describe("theoretical evaluation contract", () => {
     expect(record.evaluation.status).toBe("UNAVAILABLE");
     expect(record.evaluation.theoretical).toBeNull();
     expect(record.evaluation.includedInExperimentalStatistics).toBe(false);
+  });
+
+  it("requires an evaluation to reach EVALUATED", () => {
+    const registry = new AnalysisLifecycleRegistry();
+    const { record } = registry.register(input());
+    registry.refresh(CLOSE + MINUTE);
+    expect(() => registry.transition(record.analysisId, "EVALUATED", CLOSE + MINUTE, "no evaluation")).toThrow(/requires an evaluation/);
+    expect(record.state).toBe("AWAITING_EVALUATION");
+  });
+
+  it("refuses a settlement candle that is not closed at the expiration", () => {
+    const registry = new AnalysisLifecycleRegistry();
+    const { record } = registry.register(input());
+    registry.refresh(CLOSE + MINUTE);
+    expect(() =>
+      registry.evaluate(record.analysisId, { openMs: CLOSE, close: 1.2, closeMs: CLOSE + 2 * MINUTE }, CLOSE + 3 * MINUTE),
+    ).toThrow(/not closed at the theoretical expiration/);
   });
 
   it("refuses the wrong candle or an evaluation before expiration", () => {

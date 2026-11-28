@@ -1,7 +1,14 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
+import {
+  EXPERIMENTAL_METHODOLOGY,
+  theoreticalOutcome,
+  type TheoreticalOutcome,
+} from "./evaluation-methodology";
 import { candleId, iso, parseIso, timeframeMs, type GatewayTimeframe } from "./timeframes";
+
+export { theoreticalOutcome };
 
 /**
  * Signal lifecycle (block A.5).
@@ -71,16 +78,59 @@ export type EvaluationStatus =
 export type Evaluation = {
   status: EvaluationStatus;
   methodology: "PROVISIONAL_NOT_APPROVED";
+  /** A.7: explicit methodology version (null until an evaluation is attempted). */
+  methodologyVersion: string | null;
   countsAsExecutedOperation: false;
   includedInExperimentalStatistics: boolean;
   theoretical: null | {
     referencePrice: number;
     settlementPrice: number;
     settlementCandleId: string;
-    outcome: "WIN" | "LOSS" | "DRAW";
+    settlementCandleCloseTime: string | null;
+    outcome: TheoreticalOutcome;
   };
   observed: { available: false; reason: "NO_ORDER_IS_EVER_EXECUTED" };
   unavailableReason: string | null;
+  /** Where the settlement candle came from (null when not evaluated). */
+  dataSource: string | null;
+};
+
+/**
+ * Extra facts stored with an analysis in the history database (A.7). Never
+ * changed after creation. Missing values stay null.
+ */
+export type AnalysisDetails = {
+  reasons: string[];
+  indicators: Record<string, unknown> | null;
+  indicatorQuality: Record<string, unknown> | null;
+  contextM15: Record<string, unknown> | null;
+  dataQuality: Record<string, unknown> | null;
+  diagnostics: Record<string, unknown> | null;
+  totalLatencyFromCloseMs: number | null;
+  collectionLatencyMs: number | null;
+  processingLatencyMs: number | null;
+  attempts: number | null;
+  dataSource: string;
+  accountMode: "PRACTICE";
+};
+
+/** Persistence used by the registry (A.7: SQLite; tests may use memory). */
+export interface LifecycleStore {
+  /** Returns false when the analysis id already exists (nothing written). */
+  insertAnalysis(record: AnalysisRecord, details: AnalysisDetails | null): boolean;
+  getAnalysis(analysisId: string): AnalysisRecord | null;
+  appendTransition(change: TransitionChange): void;
+  /** Non-terminal records plus the most recent ones, for the in-memory cache. */
+  loadActive(limit: number): AnalysisRecord[];
+}
+
+export type TransitionChange = {
+  analysisId: string;
+  from: LifecycleState;
+  entry: HistoryEntry;
+  evaluation: Evaluation;
+  evaluatedAt: string | null;
+  invalidReason: string | null;
 };
 
 export type HistoryEntry = { state: LifecycleState; at: string; reason: string };
@@ -145,6 +195,7 @@ export type RegisterInput = {
   expirationMs: number | null;
   referencePrice: number | null;
   observedQuote: Record<string, unknown> | null;
+  details?: AnalysisDetails | null;
 };
 
 export class InvalidTransitionError extends Error {
@@ -164,19 +215,6 @@ export function analysisIdOf(
   return `${strategyId}@${strategyVersion}:${candleId(symbol, timeframe, candleOpenMs)}`;
 }
 
-export function theoreticalOutcome(
-  direction: "CALL" | "PUT",
-  referencePrice: number,
-  settlementPrice: number,
-): "WIN" | "LOSS" | "DRAW" {
-  if (settlementPrice === referencePrice) {
-    return "DRAW";
-  }
-
-  const up = settlementPrice > referencePrice;
-  return (direction === "CALL") === up ? "WIN" : "LOSS";
-}
-
 const WAIT_STATE_BY_CATEGORY: Record<string, LifecycleState> = {
   DATA: "WAIT_DATA_INSUFFICIENT",
   TEMPORAL: "WAIT_TEMPORAL",
@@ -187,11 +225,13 @@ function baseEvaluation(status: EvaluationStatus, reason: string | null = null):
   return {
     status,
     methodology: "PROVISIONAL_NOT_APPROVED",
+    methodologyVersion: null,
     countsAsExecutedOperation: false,
     includedInExperimentalStatistics: false,
     theoretical: null,
     observed: { available: false, reason: "NO_ORDER_IS_EVER_EXECUTED" },
     unavailableReason: reason,
+    dataSource: null,
   };
 }
 
@@ -329,6 +369,8 @@ type StoreEvent =
 export type LifecycleRegistryOptions = {
   /** Append-only JSON-lines event log. ``null`` keeps records in memory only. */
   storePath?: string | null;
+  /** A.7: transactional store (SQLite). When set, the JSON-lines log is not written. */
+  store?: LifecycleStore | null;
   maxRecords?: number;
   onPersistError?: (error: unknown) => void;
 };
@@ -336,18 +378,28 @@ export type LifecycleRegistryOptions = {
 export class AnalysisLifecycleRegistry {
   private readonly records = new Map<string, AnalysisRecord>();
   private readonly storePath: string | null;
+  private readonly store: LifecycleStore | null;
   private readonly maxRecords: number;
   private readonly onPersistError: (error: unknown) => void;
   private writes: Promise<void> = Promise.resolve();
 
   constructor(options: LifecycleRegistryOptions = {}) {
-    this.storePath = options.storePath ?? null;
+    this.store = options.store ?? null;
+    this.storePath = this.store ? null : (options.storePath ?? null);
     this.maxRecords = options.maxRecords ?? 2000;
     this.onPersistError = options.onPersistError ?? (() => undefined);
   }
 
   /** Replays the event log. Malformed or inconsistent events are skipped. */
   async load(): Promise<{ records: number; skippedEvents: number }> {
+    if (this.store) {
+      for (const record of this.store.loadActive(this.maxRecords)) {
+        this.records.set(record.analysisId, record);
+      }
+
+      return { records: this.records.size, skippedEvents: 0 };
+    }
+
     if (!this.storePath) {
       return { records: 0, skippedEvents: 0 };
     }
@@ -371,7 +423,7 @@ export class AnalysisLifecycleRegistry {
         if (event.type === "created" && !this.records.has(event.record.analysisId)) {
           this.records.set(event.record.analysisId, event.record);
         } else if (event.type === "transition") {
-          this.applyTransition(event.analysisId, event.to, event.at, event.reason, event.evaluation);
+          this.commitTransition(this.planTransition(event.analysisId, event.to, event.at, event.reason, event.evaluation));
         } else {
           skipped += 1;
         }
@@ -409,6 +461,20 @@ export class AnalysisLifecycleRegistry {
     }
 
     const record = buildRecord(input);
+
+    if (this.store) {
+      // The database decides (UNIQUE analysis_id): a record evicted from
+      // memory or written by another process is never duplicated.
+      if (!this.store.insertAnalysis(record, input.details ?? null)) {
+        const stored = this.store.getAnalysis(id);
+
+        if (stored) {
+          this.records.set(id, stored);
+          return { record: stored, created: false };
+        }
+      }
+    }
+
     this.records.set(id, record);
     this.persist({ type: "created", record });
     this.trim();
@@ -465,7 +531,10 @@ export class AnalysisLifecycleRegistry {
       throw new InvalidTransitionError("Transition time is invalid.");
     }
 
-    const record = this.applyTransition(analysisId, to, at, reason, evaluation);
+    const plan = this.planTransition(analysisId, to, at, reason, evaluation);
+    // Database first: if the write fails, memory is left untouched.
+    this.store?.appendTransition(plan.change);
+    const record = this.commitTransition(plan);
     this.persist({ type: "transition", analysisId, to, at, reason, evaluation });
     return record;
   }
@@ -476,10 +545,13 @@ export class AnalysisLifecycleRegistry {
    */
   evaluate(
     analysisId: string,
-    settlement: { openMs: number; close: number } | null,
+    settlement: { openMs: number; close: number; closeMs?: number } | null,
     atMs: number,
     unavailableReason = "Settlement candle not available from the source.",
+    options: { methodologyVersion?: string; dataSource?: string } = {},
   ): AnalysisRecord {
+    const methodologyVersion = options.methodologyVersion ?? EXPERIMENTAL_METHODOLOGY.version;
+    const dataSource = options.dataSource ?? null;
     const record = this.requireRecord(analysisId);
 
     if (record.state !== "AWAITING_EVALUATION") {
@@ -496,6 +568,8 @@ export class AnalysisLifecycleRegistry {
     if (settlement === null) {
       return this.transition(analysisId, "EVALUATED", atMs, unavailableReason, {
         ...baseEvaluation("UNAVAILABLE", unavailableReason),
+        methodologyVersion,
+        dataSource,
       });
     }
 
@@ -503,15 +577,26 @@ export class AnalysisLifecycleRegistry {
       throw new InvalidTransitionError("Settlement candle is not the entry candle.");
     }
 
+    // The settlement candle closes at the expiration and must be closed when
+    // the evaluation happens (no information from the future).
+    const settlementCloseMs = settlement.closeMs ?? settlement.openMs + timeframeMs(record.timeframe);
+
+    if (settlementCloseMs !== expirationMs || settlementCloseMs > atMs) {
+      throw new InvalidTransitionError("Settlement candle is not closed at the theoretical expiration.");
+    }
+
     const direction = record.direction as "CALL" | "PUT";
     const referencePrice = record.prices.theoreticalReferencePrice!;
     const evaluation: Evaluation = {
       ...baseEvaluation("THEORETICAL_RESULT"),
+      methodologyVersion,
+      dataSource,
       includedInExperimentalStatistics: record.timeliness.timeliness === "ON_TIME",
       theoretical: {
         referencePrice,
         settlementPrice: settlement.close,
         settlementCandleId: candleId(record.symbol, record.timeframe, settlement.openMs),
+        settlementCandleCloseTime: iso(settlementCloseMs),
         outcome: theoreticalOutcome(direction, referencePrice, settlement.close),
       },
     };
@@ -531,13 +616,14 @@ export class AnalysisLifecycleRegistry {
     return record;
   }
 
-  private applyTransition(
+  /** Validates a transition and computes its effects without changing anything. */
+  private planTransition(
     analysisId: string,
     to: LifecycleState,
     at: string,
     reason: string,
     evaluation?: Evaluation,
-  ): AnalysisRecord {
+  ): { record: AnalysisRecord; change: TransitionChange } {
     const record = this.requireRecord(analysisId);
 
     if (!LIFECYCLE_TRANSITIONS[record.state].includes(to)) {
@@ -550,21 +636,46 @@ export class AnalysisLifecycleRegistry {
       throw new InvalidTransitionError("A transition cannot be dated before the previous one.");
     }
 
-    record.state = to;
-    record.history.push({ state: to, at, reason });
+    let nextEvaluation = record.evaluation;
+    let evaluatedAt = record.timeline.evaluatedAt;
+    let invalidReason = record.invalidReason;
 
     if (to === "AWAITING_EVALUATION") {
-      record.evaluation = baseEvaluation("PENDING");
+      nextEvaluation = baseEvaluation("PENDING");
     } else if (to === "EXPIRED") {
-      record.evaluation = baseEvaluation("EXCLUDED_LATE", "Published after the provisional tolerance.");
+      nextEvaluation = baseEvaluation("EXCLUDED_LATE", "Published after the provisional tolerance.");
     } else if (to === "INVALID") {
-      record.invalidReason = reason;
-      record.evaluation = baseEvaluation("EXCLUDED_INVALID", reason);
-    } else if (to === "EVALUATED" && evaluation) {
-      record.evaluation = evaluation;
-      record.timeline.evaluatedAt = at;
+      invalidReason = reason;
+      nextEvaluation = baseEvaluation("EXCLUDED_INVALID", reason);
+    } else if (to === "EVALUATED") {
+      if (!evaluation) {
+        throw new InvalidTransitionError("EVALUATED requires an evaluation.");
+      }
+
+      nextEvaluation = evaluation;
+      evaluatedAt = at;
     }
 
+    return {
+      record,
+      change: {
+        analysisId,
+        from: record.state,
+        entry: { state: to, at, reason },
+        evaluation: nextEvaluation,
+        evaluatedAt,
+        invalidReason,
+      },
+    };
+  }
+
+  private commitTransition(plan: { record: AnalysisRecord; change: TransitionChange }): AnalysisRecord {
+    const { record, change } = plan;
+    record.state = change.entry.state;
+    record.history.push(change.entry);
+    record.evaluation = change.evaluation;
+    record.timeline.evaluatedAt = change.evaluatedAt;
+    record.invalidReason = change.invalidReason;
     return record;
   }
 
@@ -584,7 +695,8 @@ export class AnalysisLifecycleRegistry {
   private trim(): void {
     if (this.records.size <= this.maxRecords) return;
 
-    const oldest = [...this.records.values()].sort(
+    // Pending records are never evicted: settlement needs them.
+    const oldest = [...this.records.values()].filter((record) => TERMINAL_STATES.has(record.state)).sort(
       (a, b) => Date.parse(a.timeline.candleCloseTime) - Date.parse(b.timeline.candleCloseTime),
     );
 
