@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.cli.get_iq_option_demo_m5_signal import (
     M5_SYMBOL,
+    WAIT_CATEGORY_BY_ACTIONABILITY,
     JsonArgumentParser,
     error_to_payload,
     get_iq_option_demo_m5_signal,
@@ -39,6 +40,7 @@ def apply_m15_confirmation(
     decision = dict(m5_payload["decision"])
     raw_candidate = str(decision["candidateAction"])
     reasons = list(decision["reasons"])
+    failed = list(decision.get("failedConditions", []))
 
     decision["m5CandidateAction"] = raw_candidate
 
@@ -49,18 +51,29 @@ def apply_m15_confirmation(
 
     context_state = str(context_m15["state"])
     context_trend = str(context_m15["trend"])
+    neutral_cause = context_m15.get("neutralCause")
     required_trend = "BULLISH" if raw_candidate == "CALL" else "BEARISH"
 
     if context_state != "UPDATED":
         decision["candidateAction"] = "WAIT"
         decision["actionability"] = "M15_CONTEXT_NOT_CURRENT"
+        failed.append(f"M15_STATE_{context_state}")
         reasons.append(
             f"M15 context state is {context_state}; "
             "the M5 candidate is blocked."
         )
     elif context_trend != required_trend:
         decision["candidateAction"] = "WAIT"
-        decision["actionability"] = "M15_CONTEXT_NOT_ALIGNED"
+
+        if neutral_cause == "DATA_INSUFFICIENT":
+            # A.4: a NEUTRAL caused by missing M15 history is a data problem,
+            # not a trend reading; it used to be counted as "not aligned".
+            decision["actionability"] = "M15_CONTEXT_DATA_INSUFFICIENT"
+            failed.append("M15_DATA_INSUFFICIENT")
+        else:
+            decision["actionability"] = "M15_CONTEXT_NOT_ALIGNED"
+            failed.append(f"M15_TREND_NOT_{required_trend}")
+
         reasons.append(
             f"M15 trend is {context_trend}; "
             f"{raw_candidate} requires {required_trend} confirmation."
@@ -71,6 +84,14 @@ def apply_m15_confirmation(
             f"M15 {context_trend} context confirms the M5 "
             f"{raw_candidate} candidate."
         )
+
+    if "failedConditions" in decision or failed:
+        decision["failedConditions"] = failed
+
+    actionability = str(decision.get("actionability"))
+
+    if actionability in WAIT_CATEGORY_BY_ACTIONABILITY:
+        decision["waitCategory"] = WAIT_CATEGORY_BY_ACTIONABILITY[actionability]
 
     decision["reasons"] = reasons
     return decision
@@ -148,10 +169,17 @@ def get_iq_option_demo_m5_signal_with_m15(
         now=resolved_now,
     )
 
+    latest_m5 = m5_payload["latestClosedCandle"]
+    reference_close_time = (
+        datetime.fromisoformat(str(latest_m5["closeTime"]))
+        if isinstance(latest_m5, dict)
+        else None
+    )
     context_m15 = get_iq_option_demo_m15_context(
         symbol=symbol,
         provider=resolved_provider,
         now=resolved_now,
+        reference_close_time=reference_close_time,
     )
 
     payload = dict(m5_payload)

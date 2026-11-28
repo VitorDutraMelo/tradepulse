@@ -72,7 +72,8 @@ def test_returns_confirmed_bullish_m15_context() -> None:
     assert payload["structure"] == "HIGHER_HIGH_HIGHER_LOW"
     assert payload["dataQuality"]["receivedClosedCandles"] == 260
     assert payload["dataQuality"]["candlesContiguous"] is True
-    assert provider.requests == [("GBPUSD-OTC", "15m", 260)]
+    # A.3: 999 candles so the EMA 200 converges (was 260).
+    assert provider.requests == [("GBPUSD-OTC", "15m", 999)]
 
 
 def test_returns_neutral_when_m15_data_is_stale() -> None:

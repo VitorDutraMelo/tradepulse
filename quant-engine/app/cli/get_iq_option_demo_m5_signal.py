@@ -5,15 +5,31 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
 from app.domain.candle import Candle
+from app.indicators.adx import calculate_adx
+from app.indicators.atr import calculate_atr
+from app.indicators.ema import calculate_ema, ema_seed_weight
+from app.indicators.macd import calculate_macd, minimum_macd_values
+from app.indicators.rsi import calculate_rsi
 from app.providers.iq_option_market_data_provider import (
     IqOptionMarketDataProvider,
+)
+from app.signals.series_window import (
+    series_quality_payload,
+    trailing_contiguous_window,
 )
 
 M5_SYMBOL = "GBPUSD-OTC"
 M5_TIMEFRAME = "5m"
 M5_INTERVAL_SECONDS = 300
 REQUIRED_CLOSED_CANDLES = 250
-FETCH_LIMIT = 260
+# A.3: 260 candles left 55% of the EMA 200 value in its SMA seed (median error
+# about 0.47 ATR in simulation). The cache serves at most 999 closed candles
+# (IQ Option returns 1000 including the open one); with a contiguous history of
+# that size the seed weight is 0.03%. The minimum stays 250 (rule N.8).
+FETCH_LIMIT = 999
+# Diagnostic only (not a filter): seed weight at or below which the EMA 200 is
+# reported as converged. 1% needs 661 contiguous candles.
+EMA200_CONVERGED_MAX_SEED_WEIGHT = 0.01
 RSI_PERIOD = 14
 ADX_PERIOD = 14
 EMA_PERIOD = 200
@@ -62,153 +78,54 @@ def determine_state(latest_close: datetime, expected_close: datetime) -> str:
 
 
 def ema_series(values: list[float], period: int) -> list[float | None]:
+    """EMA aligned to ``values`` (``None`` before the SMA seed).
+
+    Delegates to the common, numerically tested ``calculate_ema`` (A.3); the
+    former private copy produced identical values.
+    """
     result: list[float | None] = [None] * len(values)
 
     if len(values) < period:
         return result
 
-    multiplier = 2 / (period + 1)
-    result[period - 1] = sum(values[:period]) / period
-
-    for index in range(period, len(values)):
-        previous = result[index - 1]
-
-        if previous is None:
-            raise RuntimeError("EMA calculation lost its previous value")
-
-        result[index] = (values[index] - previous) * multiplier + previous
-
+    result[period - 1 :] = calculate_ema(values, period)
     return result
 
 
 def latest_rsi(values: list[float], period: int = RSI_PERIOD) -> float | None:
+    """Last Wilder RSI value (common module, A.3)."""
     if len(values) < period + 1:
         return None
 
-    gains: list[float] = []
-    losses: list[float] = []
-
-    for previous, current in zip(values, values[1:]):
-        difference = current - previous
-        gains.append(max(difference, 0.0))
-        losses.append(max(-difference, 0.0))
-
-    average_gain = sum(gains[:period]) / period
-    average_loss = sum(losses[:period]) / period
-
-    for gain, loss in zip(gains[period:], losses[period:]):
-        average_gain = ((average_gain * (period - 1)) + gain) / period
-        average_loss = ((average_loss * (period - 1)) + loss) / period
-
-    if average_loss == 0:
-        return 100.0
-
-    relative_strength = average_gain / average_loss
-    return 100 - (100 / (1 + relative_strength))
+    return calculate_rsi(values, period)[-1]
 
 
 def latest_macd(
     values: list[float],
 ) -> tuple[float | None, float | None, float | None, float | None]:
-    fast = ema_series(values, 12)
-    slow = ema_series(values, 26)
-
-    macd_values = [
-        fast_value - slow_value
-        for fast_value, slow_value in zip(fast, slow)
-        if fast_value is not None and slow_value is not None
-    ]
-
-    signal_values = ema_series(macd_values, 9)
-
-    if len(macd_values) < 10 or signal_values[-1] is None:
+    """Last MACD 12/26/9 line, signal, histogram and previous histogram."""
+    if len(values) < minimum_macd_values(12, 26, 9) + 1:
         return None, None, None, None
 
-    signal = signal_values[-1]
-    previous_signal = signal_values[-2]
+    series = calculate_macd(values, 12, 26, 9)
 
-    if signal is None or previous_signal is None:
-        return None, None, None, None
-
-    histogram = macd_values[-1] - signal
-    previous_histogram = macd_values[-2] - previous_signal
-
-    return macd_values[-1], signal, histogram, previous_histogram
+    return (
+        series.macd[-1],
+        series.signal[-1],
+        series.histogram[-1],
+        series.histogram[-2],
+    )
 
 
 def latest_adx_atr(
     candles: tuple[Candle, ...],
     period: int = ADX_PERIOD,
 ) -> tuple[float | None, float | None]:
+    """Last Wilder ADX and ATR (common modules, A.3)."""
     if len(candles) < (period * 2) + 1:
         return None, None
 
-    true_ranges: list[float] = []
-    positive_dm: list[float] = []
-    negative_dm: list[float] = []
-
-    for previous, current in zip(candles, candles[1:]):
-        true_ranges.append(
-            max(
-                current.high - current.low,
-                abs(current.high - previous.close),
-                abs(current.low - previous.close),
-            )
-        )
-
-        upward_move = current.high - previous.high
-        downward_move = previous.low - current.low
-
-        positive_dm.append(
-            upward_move if upward_move > downward_move and upward_move > 0 else 0.0
-        )
-        negative_dm.append(
-            downward_move if downward_move > upward_move and downward_move > 0 else 0.0
-        )
-
-    smoothed_tr = sum(true_ranges[:period])
-    smoothed_positive = sum(positive_dm[:period])
-    smoothed_negative = sum(negative_dm[:period])
-    dx_values: list[float] = []
-
-    def calculate_dx() -> float:
-        if smoothed_tr == 0:
-            return 0.0
-
-        positive_di = 100 * (smoothed_positive / smoothed_tr)
-        negative_di = 100 * (smoothed_negative / smoothed_tr)
-        denominator = positive_di + negative_di
-
-        if denominator == 0:
-            return 0.0
-
-        return 100 * abs(positive_di - negative_di) / denominator
-
-    dx_values.append(calculate_dx())
-
-    for index in range(period, len(true_ranges)):
-        smoothed_tr = smoothed_tr - (smoothed_tr / period) + true_ranges[index]
-        smoothed_positive = (
-            smoothed_positive
-            - (smoothed_positive / period)
-            + positive_dm[index]
-        )
-        smoothed_negative = (
-            smoothed_negative
-            - (smoothed_negative / period)
-            + negative_dm[index]
-        )
-        dx_values.append(calculate_dx())
-
-    if len(dx_values) < period:
-        return None, smoothed_tr / period
-
-    adx = sum(dx_values[:period]) / period
-
-    for dx in dx_values[period:]:
-        adx = ((adx * (period - 1)) + dx) / period
-
-    return adx, smoothed_tr / period
+    return calculate_adx(candles, period)[-1], calculate_atr(candles, period)[-1]
 
 
 def candles_are_contiguous(candles: tuple[Candle, ...]) -> bool:
@@ -231,67 +148,163 @@ def evaluate_candidate(
     adx14: float,
     atr14: float,
 ) -> tuple[str, list[str]]:
+    action, reasons, _ = evaluate_candidate_details(
+        close=close,
+        ema200=ema200,
+        rsi14=rsi14,
+        macd=macd,
+        macd_signal=macd_signal,
+        histogram=histogram,
+        previous_histogram=previous_histogram,
+        adx14=adx14,
+        atr14=atr14,
+    )
+    return action, reasons
+
+
+def evaluate_candidate_details(
+    close: float,
+    ema200: float,
+    rsi14: float,
+    macd: float,
+    macd_signal: float,
+    histogram: float,
+    previous_histogram: float,
+    adx14: float,
+    atr14: float,
+) -> tuple[str, list[str], list[str]]:
+    """Candidate, human reasons and the ids of every failed condition.
+
+    The rules and reason texts are exactly the ones approved before A.3; the
+    third element only names, in a stable machine-readable form, which rule
+    stopped the candidate so WAIT causes can be counted (A.3).
+    """
     reasons: list[str] = []
+    failed: list[str] = []
 
     if atr14 <= 0:
-        return "WAIT", ["ATR 14 is not positive."]
+        return "WAIT", ["ATR 14 is not positive."], ["ATR_NOT_POSITIVE"]
 
     distance_in_atr = abs(close - ema200) / atr14
 
     if adx14 < 20:
         reasons.append(f"ADX 14 is {adx14:.2f}; minimum is 20.00.")
+        failed.append("ADX_BELOW_MINIMUM")
 
     if distance_in_atr < 0.20:
         reasons.append(
             "Close is too near EMA 200 "
             f"({distance_in_atr:.3f} ATR; minimum is 0.200 ATR)."
         )
+        failed.append("EMA200_DISTANCE_BELOW_MINIMUM")
 
     if close > ema200:
         if not 55 <= rsi14 <= 68:
             reasons.append(
                 f"RSI 14 is {rsi14:.2f}; CALL requires 55.00 to 68.00."
             )
+            failed.append("RSI_OUTSIDE_CALL_RANGE")
 
-        if not (macd > macd_signal and histogram > 0 and histogram > previous_histogram):
+        macd_failures = [
+            condition
+            for condition, passed in (
+                ("MACD_NOT_ABOVE_SIGNAL", macd > macd_signal),
+                ("MACD_HISTOGRAM_NOT_POSITIVE", histogram > 0),
+                ("MACD_HISTOGRAM_NOT_RISING", histogram > previous_histogram),
+            )
+            if not passed
+        ]
+
+        if macd_failures:
             reasons.append(
                 "MACD CALL confirmation failed: line, histogram and momentum "
                 "must all be positive."
             )
+            failed.extend(macd_failures)
 
         if reasons:
-            return "WAIT", reasons
+            return "WAIT", reasons, failed
 
         return "CALL", [
             "Close is above EMA 200 with sufficient ATR distance.",
             "RSI 14 is within the configured CALL range.",
             "MACD is above signal with positive and rising histogram.",
             "ADX 14 confirms the configured minimum trend strength.",
-        ]
+        ], []
 
     if close < ema200:
         if not 32 <= rsi14 <= 45:
             reasons.append(
                 f"RSI 14 is {rsi14:.2f}; PUT requires 32.00 to 45.00."
             )
+            failed.append("RSI_OUTSIDE_PUT_RANGE")
 
-        if not (macd < macd_signal and histogram < 0 and histogram < previous_histogram):
+        macd_failures = [
+            condition
+            for condition, passed in (
+                ("MACD_NOT_BELOW_SIGNAL", macd < macd_signal),
+                ("MACD_HISTOGRAM_NOT_NEGATIVE", histogram < 0),
+                ("MACD_HISTOGRAM_NOT_FALLING", histogram < previous_histogram),
+            )
+            if not passed
+        ]
+
+        if macd_failures:
             reasons.append(
                 "MACD PUT confirmation failed: line, histogram and momentum "
                 "must all be negative."
             )
+            failed.extend(macd_failures)
 
         if reasons:
-            return "WAIT", reasons
+            return "WAIT", reasons, failed
 
         return "PUT", [
             "Close is below EMA 200 with sufficient ATR distance.",
             "RSI 14 is within the configured PUT range.",
             "MACD is below signal with negative and falling histogram.",
             "ADX 14 confirms the configured minimum trend strength.",
-        ]
+        ], []
 
-    return "WAIT", ["Close equals EMA 200; no directional candidate exists."]
+    return (
+        "WAIT",
+        ["Close equals EMA 200; no directional candidate exists."],
+        failed + ["CLOSE_EQUALS_EMA200"],
+    )
+
+
+# Why the final answer is WAIT (A.3). ``actionability`` keeps its values; this
+# groups them into the four kinds of WAIT the engineering asked to separate.
+WAIT_CATEGORY_BY_ACTIONABILITY = {
+    "DATA_INSUFFICIENT": "DATA",
+    "DATA_NOT_CURRENT": "TEMPORAL",
+    "NO_CANDIDATE": "STRATEGY_FILTER",
+    "M15_CONTEXT_DATA_INSUFFICIENT": "DATA",
+    "M15_CONTEXT_NOT_CURRENT": "TEMPORAL",
+    "M15_CONTEXT_NOT_ALIGNED": "STRATEGY_FILTER",
+    # A candidate passed every rule: WAIT only because the experimental engine
+    # never publishes an action (decision.action is fixed).
+    "NOT_ACTIONABLE_LATE": "DELIBERATE_BLOCK",
+}
+
+DELIBERATE_ACTION_BLOCK = "EXPERIMENTAL_ENGINE_ACTION_FIXED_TO_WAIT"
+
+
+def ema200_quality_payload(seed_weight: float | None, window_candles: int) -> dict[str, object]:
+    """How far the EMA 200 still depends on its SMA seed (A.3, diagnostic)."""
+    if seed_weight is None:
+        convergence = "UNAVAILABLE"
+    elif seed_weight <= EMA200_CONVERGED_MAX_SEED_WEIGHT:
+        convergence = "CONVERGED"
+    else:
+        convergence = "WARMING_UP"
+
+    return {
+        "ema200WindowCandles": window_candles,
+        "ema200SeedWeight": seed_weight,
+        "ema200Convergence": convergence,
+        "ema200ConvergedMaxSeedWeight": EMA200_CONVERGED_MAX_SEED_WEIGHT,
+    }
 
 
 def candle_to_payload(candle: Candle) -> dict[str, object]:
@@ -342,14 +355,17 @@ def get_iq_option_demo_m5_signal(
     latest_close = candle_close_time(latest_candle)
     expected_close = expected_latest_close_time(provider_call_completed_at)
     state = determine_state(latest_close, expected_close)
-    contiguous = candles_are_contiguous(candles)
-    closes = [candle.close for candle in candles]
+    # A.3: indicators use only the newest contiguous run of candles; they
+    # never join both sides of a hole and nothing is filled in.
+    window = trailing_contiguous_window(candles, M5_INTERVAL_SECONDS)
+    closes = [candle.close for candle in window]
 
     ema200_values = ema_series(closes, EMA_PERIOD)
-    ema200 = ema200_values[-1]
+    ema200 = ema200_values[-1] if ema200_values else None
+    ema200_seed_weight = ema_seed_weight(EMA_PERIOD, len(closes))
     rsi14 = latest_rsi(closes)
     macd, macd_signal, histogram, previous_histogram = latest_macd(closes)
-    adx14, atr14 = latest_adx_atr(candles)
+    adx14, atr14 = latest_adx_atr(window)
 
     entry_time = latest_close
     expiration_time = latest_close + timedelta(seconds=M5_INTERVAL_SECONDS)
@@ -367,30 +383,39 @@ def get_iq_option_demo_m5_signal(
             atr14,
         )
     )
+    failed_conditions: list[str] = []
 
     if len(candles) < REQUIRED_CLOSED_CANDLES:
         candidate_action = "WAIT"
         actionability = "DATA_INSUFFICIENT"
+        failed_conditions = ["M5_HISTORY_TOO_SHORT"]
         reasons = [
             f"Only {len(candles)} closed M5 candles were received; "
             f"{REQUIRED_CLOSED_CANDLES} are required."
         ]
-    elif not contiguous:
+    elif len(window) < REQUIRED_CLOSED_CANDLES:
         candidate_action = "WAIT"
         actionability = "DATA_INSUFFICIENT"
-        reasons = ["Closed M5 candles contain a timestamp gap."]
+        failed_conditions = ["M5_GAP_IN_REQUIRED_WINDOW"]
+        reasons = [
+            "Closed M5 candles contain a timestamp gap.",
+            f"Only the newest {len(window)} candles are contiguous; "
+            f"{REQUIRED_CLOSED_CANDLES} contiguous candles are required.",
+        ]
     elif state != "UPDATED":
         candidate_action = "WAIT"
         actionability = "DATA_NOT_CURRENT"
+        failed_conditions = [f"M5_STATE_{state}"]
         reasons = [
             f"M5 data state is {state}; no current technical candidate is allowed."
         ]
     elif not indicators_available:
         candidate_action = "WAIT"
         actionability = "DATA_INSUFFICIENT"
+        failed_conditions = ["M5_INDICATORS_UNAVAILABLE"]
         reasons = ["The M5 indicators could not be calculated from closed candles."]
     else:
-        candidate_action, reasons = evaluate_candidate(
+        candidate_action, reasons, failed_conditions = evaluate_candidate_details(
             close=latest_candle.close,
             ema200=float(ema200),
             rsi14=float(rsi14),
@@ -436,15 +461,21 @@ def get_iq_option_demo_m5_signal(
             "adx14": adx14,
             "atr14": atr14,
         },
-        "dataQuality": {
-            "requiredClosedCandles": REQUIRED_CLOSED_CANDLES,
-            "receivedClosedCandles": len(candles),
-            "candlesContiguous": contiguous,
-        },
+        "indicatorQuality": ema200_quality_payload(ema200_seed_weight, len(closes)),
+        "dataQuality": series_quality_payload(
+            candles=candles,
+            window=window,
+            interval_seconds=M5_INTERVAL_SECONDS,
+            required_closed_candles=REQUIRED_CLOSED_CANDLES,
+            requested_candles=FETCH_LIMIT,
+        ),
         "decision": {
             "action": "WAIT",
+            "actionBlock": DELIBERATE_ACTION_BLOCK,
             "candidateAction": candidate_action,
             "actionability": actionability,
+            "waitCategory": WAIT_CATEGORY_BY_ACTIONABILITY[actionability],
+            "failedConditions": failed_conditions,
             "theoreticalEntryTime": entry_time.isoformat(),
             "theoreticalExpirationTime": expiration_time.isoformat(),
             "reasons": reasons,
