@@ -220,7 +220,20 @@ continua fixa em WAIT e as regras não estão aprovadas.
 
 ## 19. Commits publicados
 
-Ver a seção "Publicação" no final deste relatório.
+Commits criados sobre `9c0107c` na branch `feat/tradepulse-v2-frontend` (sem force push e sem reescrita de histórico):
+
+| Commit | Conteúdo |
+|---|---|
+| `0d63246` | MACD comum, peso da semente da EMA e testes contra TA-Lib |
+| `edaa264` | Aquecimento da EMA 200, janela contígua, alinhamento M15 e causas de WAIT |
+| `f2cfcbe` | Backend: contrato, diagnóstico e resumos do `validate:live` |
+| `d91e306` | Documentação, ADR-0007/0008, roadmap e este relatório |
+| *(este ajuste)* | Situação da publicação |
+
+**Publicação no GitHub: não concluída.** O `git push` foi recusado com HTTP 403: a conta temporária do
+Claude não tem acesso de escrita a `VitorDutraMelo/tradepulse` (o aplicativo Claude do GitHub não está
+instalado ou vinculado para esta conta). Os commits foram entregues ao proprietário como *patches*
+(`git am`) e como *bundle* do Git, para aplicação local sem perda de histórico.
 
 ## 20. Proposta para o próximo bloco
 
