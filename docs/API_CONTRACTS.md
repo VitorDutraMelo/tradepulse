@@ -69,10 +69,30 @@ reconexão e o desvio do relógio. **Nunca contém e-mail, senha, token ou ssid.
 | `GET /demo/market-analysis` | Mesmo contrato; usa a sessão persistente. `entryTime` = fechamento da vela de referência |
 | `GET /demo/candles` | Mesmo contrato; servido pelo cache de candles |
 | `GET /demo/m5-sync` | Mesmo contrato; usa a sessão persistente |
-| `GET /demo/m5-signal` | Contrato original **mais** o campo `live` (dataState, strategy, publication). `state` é recalculado na leitura; aguarda até 20 s pela análise em andamento |
+| `GET /demo/m5-signal` | Contrato original **mais** o campo `live` (dataState, strategy, publication). `state` é recalculado na leitura; aguarda até 20 s pela análise em andamento. Campos opcionais A.3/A.4 abaixo |
 | `GET /demo/m5-validations`, `/demo/binary-signals`, `/demo/analyses` | Sem mudança (leitura de arquivos locais) |
 | `/api/v1/market-analysis`, `/market-data`, `/iq-option/signals` | Sem mudança (Binance, legado) |
 | `/api/v1/iq-option/real/*` | **Removido da API** (módulo isolado, não montado) |
+
+### Campos adicionados ao payload do motor M5 (A.3/A.4)
+
+Todos opcionais no esquema do backend (registros anteriores continuam válidos). Nenhum campo existente mudou de significado.
+
+| Caminho | Conteúdo |
+|---|---|
+| `decision.actionBlock` | `EXPERIMENTAL_ENGINE_ACTION_FIXED_TO_WAIT` |
+| `decision.waitCategory` | `DATA`, `TEMPORAL`, `STRATEGY_FILTER` ou `DELIBERATE_BLOCK` |
+| `decision.failedConditions` | Ids das regras que falharam (lista em TRADING_STRATEGIES.md) |
+| `decision.actionability` | Novo valor `M15_CONTEXT_DATA_INSUFFICIENT` |
+| `indicatorQuality` e `contextM15.indicatorQuality` | `ema200WindowCandles`, `ema200SeedWeight`, `ema200Convergence` (`CONVERGED`/`WARMING_UP`/`UNAVAILABLE`), `ema200ConvergedMaxSeedWeight` |
+| `dataQuality` e `contextM15.dataQuality` | `requestedClosedCandles`, `contiguousTrailingCandles`, `analysisWindowCandles`, `gapCount`, `missingCandlesInGaps`, `gaps[]` |
+| `contextM15.neutralCause` | `DATA_INSUFFICIENT`, `DATA_NOT_CURRENT`, `CONDITIONS_NOT_MET` ou `null` |
+| `contextM15.conditions` | `closeAboveEma200`, `closeBelowEma200`, `ema200Rising`, `ema200Falling`, `higherHighHigherLow`, `lowerHighLowerLow` |
+| `contextM15.swings` | Raio, quantidade de topos e fundos confirmados e os dois últimos de cada |
+| `contextM15.alignment` | `referenceCloseTime`, `usableUntil`, `discardedCandlesClosedAfterReference` |
+
+`publication.diagnostics` (log `publications.jsonl`) passa a incluir `waitCategory`, `failedConditions`,
+`indicatorQuality` e, no M15, `neutralCause`, `conditions`, `alignment` e `indicatorQuality`.
 
 ## Protocolo do worker (interno)
 

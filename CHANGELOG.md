@@ -2,6 +2,30 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [Blocos A.3 + A.4] — 2026-11-28 — branch `feat/tradepulse-v2-frontend`
+
+### Adicionado
+- `app/indicators/macd.py` (MACD 12/26/9 comum), `ema_seed_weight` e `ema_length_for_seed_weight`.
+- `app/signals/series_window.py`: lacunas da série e janela contígua mais recente.
+- Payload M5: `indicatorQuality`, `decision.waitCategory`, `decision.failedConditions`, `decision.actionBlock`,
+  `dataQuality` ampliado (janela contígua, lacunas).
+- Payload M15: `neutralCause`, `conditions`, `swings`, `alignment`, `indicatorQuality`, `dataQuality` ampliado.
+- `actionability` `M15_CONTEXT_DATA_INSUFFICIENT`.
+- Testes numéricos contra TA-Lib (fixture sintético versionado) e formas fechadas; regressão contra a
+  cópia congelada do motor M5 de `9c0107c`; testes M15 de alta, baixa, neutro, dados insuficientes e look-ahead.
+- `validate:live` resume `m5WaitCategories`, `m5FailedConditions` e `m15NeutralCauses`.
+- ADR-0007 e ADR-0008; relatório `docs/reports/A3-A4-RELATORIO.md`.
+
+### Alterado
+- M5 e M15 leem 999 velas (antes 260) e calculam os indicadores só na janela contígua mais recente
+  (mínimo de 250 velas preservado). Corrige o aquecimento da EMA 200 (semente 55% → 0,034%).
+- O M15 usa somente velas fechadas até o fechamento da vela M5 de referência (corrige look-ahead possível).
+- O motor M5 usa os módulos comuns de indicadores no lugar das cópias privadas (valores idênticos).
+- Roadmap com a numeração oficial da engenharia (divergência registrada).
+
+### Inalterado (comprovado por teste)
+- Limites de RSI, ADX, distância em ATR, regras de MACD, critérios do M15, entrada, expiração, ativos e `decision.action = WAIT`.
+
 ## [Blocos A.1 + A.2] — 2026-11-26 — branch `feat/tradepulse-v2-frontend`
 
 ### Adicionado

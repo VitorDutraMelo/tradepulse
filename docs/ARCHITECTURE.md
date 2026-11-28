@@ -70,7 +70,7 @@ _Estado: blocos A.1 + A.2 (26/11/2026). Reflete o código da branch `feat/tradep
 ## Fluxo de uma vela (M5, exemplo)
 
 1. 12:05:00.000 (relógio local + desvio do servidor IQ): o agendador da inscrição `GBPUSD-OTC 5m` dispara.
-2. Ele pede `analyze_m5` ao gateway. O worker lê M5 (260) e M15 (260) pela sessão aberta; a leitura M5 da liquidação vem do cache.
+2. Ele pede `analyze_m5` ao gateway. O worker lê M5 (999) e M15 (999) pela sessão aberta (ADR-0007); o M15 é alinhado ao fechamento da vela M5 (ADR-0008); a leitura M5 da liquidação vem do cache.
 3. Se a vela das 12:05 ainda não existe na IQ, o resultado traz a vela anterior. O serviço tenta de novo em 0,5 s, 1 s, 1 s, 2 s, 3 s, 5 s… até a vela aparecer ou até 12:10.
 4. Quando a vela existe, o resultado é publicado com horários observados e a latência.
 5. Cada leitura de `/live` recalcula `dataState` e `signal.status` com o relógio atual.

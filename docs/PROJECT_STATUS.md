@@ -1,6 +1,6 @@
 # Estado do projeto
 
-_Atualizado em 26/11/2026, ao final dos blocos A.1 + A.2._
+_Atualizado em 28/11/2026, ao final dos blocos A.3 + A.4._
 
 Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes automatizados ·
 **Implementado** = código existe sem teste específico · **Parcial** · **Ausente** · **Bloqueado**.
@@ -18,10 +18,10 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 | Atualidade e validade calculadas na leitura | **Testado** | |
 | Tolerância provisória M1 10 s / M5 30 s | **Testado** | Metodologia não aprovada |
 | Estratégia M1 (EMA 9/21, RSI, ADX, ATR) | **Testado** | Regras preservadas; sem validação estatística |
-| Motor M5 (EMA 200, RSI, MACD) + contexto M15 | **Parcial** | Experimental; somente GBPUSD-OTC; ação final sempre WAIT; EMA 200 com aquecimento curto |
+| Motor M5 (EMA 200, RSI, MACD) | **Parcial** | Experimental; somente GBPUSD-OTC; ação final sempre WAIT (`DELIBERATE_BLOCK`); EMA 200 convergida com 999 velas (A.3); causas de WAIT classificadas; regras sem aprovação (N.8) |
+| Contexto M15 | **Testado** | Alinhado ao fechamento M5, janela contígua, `neutralCause` (A.4); metodologia não aprovada; sem dados reais |
 | Separação de estratégias por timeframe (registro + painel) | **Testado** | Versão ainda não gravada nos registros persistidos |
-| Indicadores EMA, RSI, ADX, ATR | **Testado** | |
-| MACD / EMA 200 | **Implementado** | Sem teste numérico; duplicados no M5 |
+| Indicadores EMA (inclusive 200), RSI, MACD, ADX, ATR | **Testado** | Validados contra TA-Lib e formas fechadas (A.3); módulo comum, sem cópias no M5 |
 | Histórico CALL/PUT (M1) e validações M5 | **Parcial** | WAIT não registrado; fora da interface |
 | Avaliação WIN/LOSS/DRAW | **Parcial** | Horizonte de 1 vela; sem EXPIRED/NOT_EVALUABLE; liquidação depende de leituras |
 | Estatísticas de desempenho | **Ausente** | |
@@ -33,19 +33,19 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 | PWA | **Parcial** | Manifest e service worker; somente ícone SVG; instalação não validada |
 | Segurança: loopback, CORS, REAL isolado, redação | **Testado** | Acesso remoto não disponível |
 | Documentação permanente | **Implementado** | Este conjunto de documentos |
-| Validação real com IQ Option PRACTICE | **Bloqueado** | Requer o procedimento em TESTING.md |
+| Validação real com IQ Option PRACTICE | **Bloqueado** | Nenhum relatório `validate:live` disponível no repositório; requer o procedimento em TESTING.md |
 
 ## Percentuais (critério da auditoria A.0: 22 itens, 1 / 0,5 / 0)
 
-| Medida | A.0 rev. 1 | Agora |
-|---|---|---|
-| Implementação | 11,5 / 22 ≈ **52%** | 15,5 / 22 ≈ **70%** |
-| Validação funcional real | ≈ 5–10% | ≈ 5–10% (nenhuma validação real neste bloco) |
-| Validação estatística | 0% | 0% |
+| Medida | A.0 rev. 1 | A.1/A.2 | Agora (A.3/A.4) |
+|---|---|---|---|
+| Implementação | 11,5 / 22 ≈ 52% | 15,5 / 22 ≈ 70% | **16,5 / 22 ≈ 75%** |
+| Validação funcional real | ≈ 5–10% | ≈ 5–10% | **≈ 5–10%** (nenhuma evidência real nova) |
+| Validação estatística | 0% | 0% | **0%** |
 
-Itens que mudaram: coleta IQ (0,5 → 1), estratégias por timeframe (0,5 → 1), horários (0,5 → 1),
-indisponibilidade (0,5 → 1), sessão IQ (0 → 1), documentação (0,5 → 1), logs/health (0,5 → 1).
-Cálculo detalhado em [reports/A1-A2-RELATORIO.md](reports/A1-A2-RELATORIO.md).
+Itens que mudaram em A.3/A.4: Indicadores (0,5 → 1) e M15 (0,5 → 1). M5 continua 0,5 (ação fixa em
+WAIT, um ativo, regras não aprovadas). Qualidade dos dados continua 0,5 (o M1 ainda não verifica
+lacunas). Cálculo detalhado em [reports/A3-A4-RELATORIO.md](reports/A3-A4-RELATORIO.md).
 
 ## Decisões pendentes
 
@@ -62,7 +62,7 @@ Situação após A.1/A.2:
 | N.5 | Uso do login da conta real | Pendente (mitigado: PRACTICE verificado) |
 | N.6 | Arquitetura da conexão | **Resolvido**: worker JSON-lines (ADR-0001) |
 | N.7 | SQLite | Pendente (ADR-0006) |
-| N.8 | Regras M5/M15 (ADX, ATR, faixas de RSI, MACD, M15, aquecimento) | Pendente: próximo bloco |
+| N.8 | Regras M5/M15 (ADX, ATR, faixas de RSI, MACD, M15, aquecimento) | Pendente. A.3/A.4 entregou a matemática validada e os dados para decidir: mínimo de velas para EMA convergida (661 para 1%), finalidade de ADX/ATR, redundância da inclinação M15 |
 | N.9 | Expiração | 1 vela mantida (provisória) |
 | N.10 | Outros ativos no M5 | Pendente (somente GBPUSD-OTC) |
 | N.11 | Payout | Pendente |

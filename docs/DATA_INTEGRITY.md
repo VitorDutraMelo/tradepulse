@@ -53,6 +53,31 @@ em vez do limite fixo de 120 s que transformava todo M5 em WAIT depois de 2 minu
 Latências: `collectionLatencyMs` (requisição → resposta da IQ), `processingLatencyMs` (análise no worker),
 `gatewayRoundTripMs` e `totalLatencyFromCloseMs` (fechamento da vela → publicação).
 
+## Lacunas e janela contígua (A.3/A.4)
+
+- O M5 e o M15 leem 999 velas e analisam **somente a janela contígua mais recente**. Nenhum indicador atravessa uma lacuna e nenhuma vela é preenchida (ADR-0007).
+- `dataQuality` informa: `requestedClosedCandles`, `receivedClosedCandles`, `candlesContiguous` (todas as recebidas), `contiguousTrailingCandles`, `analysisWindowCandles` (0 se abaixo do mínimo), `gapCount`, `missingCandlesInGaps` e `gaps` (até 10, a mais recente primeiro).
+- Tipos de lacuna: `MISSING_CANDLES`, `DUPLICATE_OR_UNORDERED`, `MISALIGNED_TIMESTAMP`.
+
+**Interrupção de mercado × falha de coleta.** O que pode ser distinguido com a API atual:
+
+| Sinal | Origem | Campo |
+|---|---|---|
+| Intervalo ausente **dentro** da série devolvida pela IQ | Fonte (`SOURCE_SERIES_GAP`): pausa do mercado OTC, manutenção ou histórico ausente no servidor | `dataQuality.gaps[].origin` |
+| Menos velas que o pedido | Profundidade de histórico da fonte ou resposta parcial | `receivedClosedCandles < requestedClosedCandles` |
+| Última vela não é a mais recente possível | Coleta ou publicação atrasada | `state` / `freshness` |
+| Erro, timeout, reconexão | Coleta | erros do gateway (A.1) |
+
+A IQ Option não fornece calendário histórico de negociação dos ativos OTC. Por isso uma pausa real do
+mercado e um buraco no servidor **não podem ser separados** apenas pela série; ambos aparecem como
+`SOURCE_SERIES_GAP`. Nenhum dos dois é tratado como falha local.
+
+## Alinhamento M5 ↔ M15 (A.4)
+
+O contexto M15 recebe o fechamento da vela M5 de referência e só usa velas M15 fechadas até esse
+instante. Uma vela M15 que fechou depois (porque a leitura aconteceu após uma nova fronteira) é
+descartada e contada em `alignment.discardedCandlesClosedAfterReference` (ADR-0008).
+
 ## Identificador de vela
 
 `ATIVO:TIMEFRAME:ABERTURA_EPOCH_SEGUNDOS`, por exemplo `GBPUSD-OTC:5m:1795694700`.
@@ -68,7 +93,8 @@ Latências: `collectionLatencyMs` (requisição → resposta da IQ), `processing
 
 ## Limitações conhecidas
 
-- O M1 não verifica lacunas entre velas; o M5 e o M15 verificam (`candlesContiguous`).
-- A EMA 200 usa 260 velas; a semente por média simples ainda pesa cerca de 55% (revisão matemática no próximo bloco).
+- O M1 não verifica lacunas entre velas; o M5 e o M15 verificam e analisam só a janela contígua.
+- A EMA 200 usa até 999 velas contíguas (peso da semente 0,034%). Com janela entre 250 e 660 velas ela é calculada, mas marcada `WARMING_UP`; o mínimo definitivo está em N.8.
+- Pausa de mercado e lacuna do servidor não são distinguíveis com a API atual.
 - O gráfico M5 é agregado de 100 velas M1 no navegador (cerca de 20 velas M5).
 - A IQ pode publicar a vela fechada com atraso; esse atraso aparece em `attempts` e na latência total, mas o instante exato de disponibilidade não é medido pela fonte.

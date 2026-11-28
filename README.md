@@ -37,7 +37,7 @@ Detalhes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Timeframe | Estratégia | Estado |
 |---|---|---|
 | M1 | EMA 9/21 · RSI 14 · ADX 14 · ATR 14 | Implementada; regras preservadas; sem validação estatística |
-| M5 | EMA 200 · RSI 14 · MACD 12/26/9 + contexto M15 (ADX/ATR como filtros, pendente de aprovação) | **Experimental**, somente GBPUSD-OTC, ação final sempre WAIT |
+| M5 | EMA 200 · RSI 14 · MACD 12/26/9 + contexto M15 (ADX/ATR como filtros, pendente de aprovação) | **Experimental**, somente GBPUSD-OTC, ação final sempre WAIT. Indicadores validados contra TA-Lib (A.3); M15 alinhado ao M5 (A.4) |
 
 Regras completas: [docs/TRADING_STRATEGIES.md](docs/TRADING_STRATEGIES.md).
 
@@ -100,6 +100,7 @@ Resultados atuais e limites da validação: [docs/TESTING.md](docs/TESTING.md).
 | [docs/SECURITY.md](docs/SECURITY.md) | PRACTICE, credenciais, rede, conta REAL |
 | [docs/adr/](docs/adr/) | Decisões arquiteturais |
 | [docs/audits/](docs/audits/) | Auditorias A.0 (referência histórica) |
+| [docs/reports/](docs/reports/) | Relatórios de entrega por bloco (A.1/A.2, A.3/A.4) |
 
 ## Risco
 
