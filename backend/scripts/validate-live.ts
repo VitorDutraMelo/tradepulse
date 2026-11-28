@@ -103,6 +103,9 @@ async function main(): Promise<void> {
           collectionLatencyMs: publication.timing.collectionLatencyMs,
           processingLatencyMs: publication.timing.processingLatencyMs,
           attempts: publication.timing.attempts,
+          analysisId: publication.analysisId ?? null,
+          lifecycleState: publication.lifecycle?.state ?? null,
+          cyclePhaseAtRead: view.cycle?.phase ?? null,
           action: publication.signal.action,
           status: publication.signal.status,
           timeliness: publication.signal.timeliness,
@@ -174,6 +177,9 @@ async function main(): Promise<void> {
         rows.filter((row) => row.timeframe === "5m"),
         (row) => (Array.isArray(row.failedConditions) ? row.failedConditions.map(String) : []),
       ),
+      lifecycleStates: countBy(rows, (row) => [String(row.lifecycleState ?? "UNKNOWN")]),
+      duplicateAnalysisIds:
+        rows.length - new Set(rows.map((row) => String(row.analysisId ?? row.candleId))).size,
       m15NeutralCauses: countBy(
         rows.filter((row) => row.timeframe === "5m"),
         (row) => [String(row.m15NeutralCause ?? "NONE")],
@@ -201,6 +207,7 @@ async function main(): Promise<void> {
     `- M5 WAIT categories: ${JSON.stringify(report.summary.m5WaitCategories)}`,
     `- M5 failed conditions: ${JSON.stringify(report.summary.m5FailedConditions)}`,
     `- M15 NEUTRAL causes: ${JSON.stringify(report.summary.m15NeutralCauses)}`,
+    `- Lifecycle states at publication: ${JSON.stringify(report.summary.lifecycleStates)} · duplicate analysis ids: ${report.summary.duplicateAnalysisIds}`,
     "",
     "| Candle | Published | Latency (ms) | Attempts | Action | Status |",
     "|---|---|---|---|---|---|",

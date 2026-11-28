@@ -23,7 +23,8 @@ const iqOptionDemoCandleSchema = z.object({
 
 export const iqOptionDemoCandlesRequestSchema = z.object({
   symbol: z.enum(iqOptionDemoSupportedOtcSymbols),
-  timeframe: z.literal("1m").default("1m"),
+  // A.6: native M5 (same candle cache as the M5 engine).
+  timeframe: z.enum(["1m", "5m"]).default("1m"),
   limit: z.coerce.number().int().min(1).max(1_000).default(100),
 });
 
@@ -32,7 +33,7 @@ export const iqOptionDemoCandlesResponseSchema = z.object({
   venue: z.literal("iq"),
   accountMode: z.literal("PRACTICE"),
   symbol: z.enum(iqOptionDemoSupportedOtcSymbols),
-  timeframe: z.literal("1m"),
+  timeframe: z.enum(["1m", "5m"]),
   candles: z.array(iqOptionDemoCandleSchema),
 });
 

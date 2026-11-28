@@ -6,6 +6,7 @@ import {
   LiveAnalysisService,
   StrategyUnavailableError,
 } from "./live-analysis.service";
+import { AnalysisLifecycleRegistry } from "./signal-lifecycle";
 
 const MINUTE = 60_000;
 
@@ -370,5 +371,135 @@ describe("decisionDiagnostics", () => {
       contextM15: { trend: "NEUTRAL", structure: "MIXED" },
       dataQuality: { candlesContiguous: true },
     });
+  });
+});
+
+describe("signal lifecycle in the live view (A.5)", () => {
+  it("keeps one stable analysis id and a fixed validity across repeated reads", async () => {
+    vi.setSystemTime(T0 + 500);
+    const gateway = new FakeGateway(() => m1Payload(T0, "CALL"), 100);
+    const live = service(gateway);
+
+    await live.getLive("EURUSD-OTC", "1m");
+    await vi.advanceTimersByTimeAsync(200);
+    const first = (await live.getLive("EURUSD-OTC", "1m")) as any;
+    await vi.advanceTimersByTimeAsync(20_000);
+    const later = (await live.getLive("EURUSD-OTC", "1m")) as any;
+
+    expect(first.publication.analysisId).toBe(`m1-trend-ema9-21-rsi-adx-atr@1.1.0:EURUSD-OTC:1m:${(T0 - MINUTE) / 1000}`);
+    expect(later.publication.analysisId).toBe(first.publication.analysisId);
+    expect(later.publication.lifecycle.timeliness).toEqual(first.publication.lifecycle.timeliness);
+    expect(later.publication.publishedAt).toBe(first.publication.publishedAt);
+    expect(later.publication.lifecycle).toMatchObject({ state: "CANDIDATE_PUBLISHED", direction: "CALL", current: true });
+    expect(live.listLifecycle({})).toHaveLength(1);
+    live.stop();
+  });
+
+  it("moves the candidate to AWAITING_EVALUATION and never shows it as current again", async () => {
+    vi.setSystemTime(T0 + 500);
+    const live = service(new FakeGateway(() => m1Payload(T0, "PUT"), 100));
+
+    await live.getLive("EURUSD-OTC", "1m");
+    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const [record] = live.listLifecycle({ symbol: "EURUSD-OTC" });
+
+    expect(record.state).toBe("AWAITING_EVALUATION");
+    expect(record.history.map((entry) => entry.state)).toEqual(["CANDIDATE_PUBLISHED", "AWAITING_EVALUATION"]);
+    live.stop();
+  });
+
+  it("classifies M5 WAIT causes and keeps late M5 candidates out of evaluation", async () => {
+    vi.setSystemTime(T0 + 45_000);
+    const payload = m5Payload(T0, "CALL") as any;
+    payload.decision.waitCategory = "DELIBERATE_BLOCK";
+    const live = service(new FakeGateway(() => payload, 100));
+
+    await live.getLive("GBPUSD-OTC", "5m");
+    await vi.advanceTimersByTimeAsync(200);
+    const view = (await live.getLive("GBPUSD-OTC", "5m")) as any;
+
+    expect(view.publication.lifecycle).toMatchObject({
+      state: "CANDIDATE_LATE",
+      direction: "CALL",
+      waitCategory: "DELIBERATE_BLOCK",
+      evaluation: { status: "EXCLUDED_LATE", includedInExperimentalStatistics: false },
+    });
+    live.stop();
+  });
+
+  it("records an M1 data WAIT with its cause", async () => {
+    vi.setSystemTime(T0 + 500);
+    const payload = m1Payload(T0, "WAIT") as any;
+    payload.waitCategory = "DATA";
+    payload.failedConditions = ["M1_HISTORY_TOO_SHORT"];
+    const live = service(new FakeGateway(() => payload, 100));
+
+    await live.getLive("EURUSD-OTC", "1m");
+    await vi.advanceTimersByTimeAsync(200);
+    const view = (await live.getLive("EURUSD-OTC", "1m")) as any;
+
+    expect(view.publication.lifecycle).toMatchObject({
+      state: "WAIT_DATA_INSUFFICIENT",
+      failedConditions: ["M1_HISTORY_TOO_SHORT"],
+    });
+    live.stop();
+  });
+
+  it("does not re-date an analysis after a backend restart", async () => {
+    vi.setSystemTime(T0 + 500);
+    const lifecycle = new AnalysisLifecycleRegistry();
+    const before = service(new FakeGateway(() => m1Payload(T0, "CALL"), 100), { lifecycle });
+    await before.getLive("EURUSD-OTC", "1m");
+    await vi.advanceTimersByTimeAsync(200);
+    before.stop();
+
+    // New service instance with the restored registry, 30 s later.
+    await vi.advanceTimersByTimeAsync(30_000);
+    const after = service(new FakeGateway(() => m1Payload(T0, "CALL"), 100), { lifecycle });
+    await after.getLive("EURUSD-OTC", "1m");
+    await vi.advanceTimersByTimeAsync(200);
+    const view = (await after.getLive("EURUSD-OTC", "1m")) as any;
+
+    expect(view.publication.signal.timeliness).toBe("ON_TIME");
+    expect(view.publication.publishedAt).toBe(new Date(T0 + 600).toISOString());
+    expect(lifecycle.list()).toHaveLength(1);
+    after.stop();
+  });
+
+  it("reports the scheduler phase honestly", async () => {
+    vi.setSystemTime(T0 + 500);
+    let mode: "ok" | "down" = "ok";
+    const gateway = new FakeGateway(
+      () => (mode === "down" ? new GatewayError("IQ_OPTION_UNAVAILABLE", "socket closed") : m1Payload(Math.floor(Date.now() / MINUTE) * MINUTE)),
+      100,
+    );
+    const live = service(gateway);
+
+    const subscribing = (await live.getLive("EURUSD-OTC", "1m")) as any;
+    expect(subscribing.cycle.phase).toBe("COLLECTING_AND_ANALYZING");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(((await live.getLive("EURUSD-OTC", "1m")) as any).cycle.phase).toBe("AWAITING_CANDLE_CLOSE");
+
+    mode = "down";
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const down = (await live.getLive("EURUSD-OTC", "1m")) as any;
+    expect(down.cycle.phase).toBe("CONNECTION_FAILURE");
+    expect(down.dataState).not.toBe("CURRENT");
+    expect(down.publication.signal.status).toBe("NOT_CURRENT");
+    live.stop();
+  });
+
+  it("reports AWAITING_SOURCE_DATA while the source has not published the closed candle", async () => {
+    vi.setSystemTime(T0 + 500);
+    const live = service(new FakeGateway(() => m1Payload(T0 - MINUTE, "WAIT"), 50));
+
+    await live.getLive("EURUSD-OTC", "1m");
+    await vi.advanceTimersByTimeAsync(800);
+    const view = (await live.getLive("EURUSD-OTC", "1m")) as any;
+
+    expect(view.cycle.phase).toBe("AWAITING_SOURCE_DATA");
+    expect(view.dataState).toBe("AWAITING_NEW_CANDLE");
+    live.stop();
   });
 });

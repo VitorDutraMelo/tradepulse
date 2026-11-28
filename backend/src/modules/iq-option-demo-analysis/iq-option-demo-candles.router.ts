@@ -21,7 +21,7 @@ export function createIqOptionDemoCandlesRouter(
         error: {
           code: "INVALID_IQ_OPTION_DEMO_CANDLES_REQUEST",
           message:
-            "A supported OTC symbol, timeframe 1m and limit between 1 and 1000 are required.",
+            "A supported OTC symbol, timeframe 1m or 5m and limit between 1 and 1000 are required.",
         },
       });
       return;

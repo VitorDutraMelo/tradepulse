@@ -4,6 +4,12 @@ import { jsonLogger } from "./modules/iq-gateway/logger";
 
 const services = app.locals.services as AppServices;
 
+// A.5: restore lifecycle records before serving, so a restart neither
+// duplicates an analysis nor re-dates its publication.
+void services.liveAnalysis.lifecycle.load().then((result) => {
+  jsonLogger("info", "lifecycle_store_loaded", result);
+});
+
 const server = app.listen(env.PORT, env.HOST, () => {
   jsonLogger("info", "api_started", {
     url: `http://${env.HOST.includes(":") ? `[${env.HOST}]` : env.HOST}:${env.PORT}`,
@@ -22,6 +28,7 @@ async function shutdown(signal: string): Promise<void> {
   jsonLogger("info", "api_stopping", { signal });
 
   services.liveAnalysis.stop();
+  await services.liveAnalysis.lifecycle.flush();
   await services.gatewayWorker.shutdown();
 
   server.close(() => {

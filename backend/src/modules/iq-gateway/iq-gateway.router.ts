@@ -17,6 +17,26 @@ export function createIqGatewayRouter(live: LiveAnalysisService): Router {
     response.status(200).json({ data: live.status() });
   });
 
+  // A.5: lifecycle records (in memory, restored from the local event log).
+  router.get("/lifecycle", (request, response) => {
+    const parsed = z
+      .object({
+        symbol: z.string().trim().toUpperCase().pipe(z.enum(SUPPORTED_OTC_SYMBOLS)).optional(),
+        timeframe: z.enum(["1m", "5m"]).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(20),
+      })
+      .safeParse(request.query);
+
+    if (!parsed.success) {
+      response.status(400).json({
+        error: { code: "INVALID_LIFECYCLE_REQUEST", message: "Invalid symbol, timeframe or limit." },
+      });
+      return;
+    }
+
+    response.status(200).json({ data: { records: live.listLifecycle(parsed.data) } });
+  });
+
   router.get("/live", async (request, response) => {
     const parsed = liveRequestSchema.safeParse(request.query);
 

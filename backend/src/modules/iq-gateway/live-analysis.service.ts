@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { GatewayError, type GatewayResponse, type GatewayWorker } from "./gateway-worker";
 import { silentLogger, type Logger } from "./logger";
+import { AnalysisLifecycleRegistry, type AnalysisRecord } from "./signal-lifecycle";
 import {
   strategyForTimeframe,
   type ExtractedAnalysis,
@@ -36,9 +37,27 @@ export type SignalStatus =
   | "EXPERIMENTAL_CANDIDATE"
   | "LATE_NOT_ACTIONABLE"
   | "EXPIRED"
-  | "NOT_CURRENT";
+  | "NOT_CURRENT"
+  | "INVALID";
+
+/**
+ * What the scheduler is doing for a subscription right now (A.5). The worker
+ * collects the candles and analyses them inside one request, so collection
+ * and analysis are reported as a single phase.
+ */
+export type CyclePhase =
+  | "NOT_STARTED"
+  | "AWAITING_CANDLE_CLOSE"
+  | "COLLECTING_AND_ANALYZING"
+  | "AWAITING_SOURCE_DATA"
+  | "SOURCE_DATA_NOT_PUBLISHED"
+  | "CONNECTION_FAILURE"
+  | "ANALYSIS_FAILURE";
+
+const CONNECTION_ERROR_PREFIXES = ["IQ_OPTION_", "GATEWAY_"];
 
 export type Publication = {
+  analysisId: string;
   strategyId: string;
   strategyVersion: string;
   symbol: string;
@@ -61,6 +80,9 @@ type CycleState = {
   abort: AbortController;
   attempts: number;
   lastAttemptAtMs: number | null;
+  inFlight: boolean;
+  /** The last answer still contained an older candle (source not ready). */
+  awaitingSource: boolean;
 };
 
 type Subscription = {
@@ -83,6 +105,7 @@ export type LiveAnalysisOptions = {
   maxSubscriptions?: number;
   subscriptionTtlMs?: number;
   publicationLogPath?: string | null;
+  lifecycle?: AnalysisLifecycleRegistry;
   now?: () => number;
   logger?: Logger;
 };
@@ -113,6 +136,7 @@ export class LiveAnalysisService {
   private readonly maxSubscriptions: number;
   private readonly subscriptionTtlMs: number;
   private readonly publicationLogPath: string | null;
+  readonly lifecycle: AnalysisLifecycleRegistry;
   private readonly now: () => number;
   private readonly log: Logger;
   private stopped = false;
@@ -134,6 +158,7 @@ export class LiveAnalysisService {
     this.maxSubscriptions = options.maxSubscriptions ?? 8;
     this.subscriptionTtlMs = options.subscriptionTtlMs ?? 600_000;
     this.publicationLogPath = options.publicationLogPath ?? null;
+    this.lifecycle = options.lifecycle ?? new AnalysisLifecycleRegistry();
     this.now = options.now ?? Date.now;
     this.log = options.logger ?? silentLogger;
   }
@@ -315,6 +340,8 @@ export class LiveAnalysisService {
       abort,
       attempts: 0,
       lastAttemptAtMs: null,
+      inFlight: false,
+      awaitingSource: false,
       promise: Promise.resolve(),
     };
 
@@ -340,11 +367,16 @@ export class LiveAnalysisService {
       let waitHintMs: number | null = null;
 
       try {
-        const response = await this.gateway.request<unknown>(
-          subscription.strategy.command,
-          subscription.strategy.args(subscription.symbol),
-          { key: subscription.key, signal: cycle.abort.signal },
-        );
+        cycle.inFlight = true;
+        const response = await this.gateway
+          .request<unknown>(
+            subscription.strategy.command,
+            subscription.strategy.args(subscription.symbol),
+            { key: subscription.key, signal: cycle.abort.signal },
+          )
+          .finally(() => {
+            cycle.inFlight = false;
+          });
 
         this.updateClockOffset(response);
         const payload = subscription.strategy.parse(response.result);
@@ -357,6 +389,8 @@ export class LiveAnalysisService {
         }
 
         // Source has not published the closed candle yet: controlled retry.
+        cycle.awaitingSource = true;
+
         if (subscription.latest === null) {
           this.publish(subscription, cycle, payload, extracted, response);
         }
@@ -473,7 +507,35 @@ export class LiveAnalysisService {
       iqCandleAvailabilityKind: "NOT_AVAILABLE_FROM_IQ_OPTION_API",
     };
 
+    const toleranceMs = this.toleranceMs[subscription.timeframe];
+    // A.5: one lifecycle record per analysis id. A repeated publication of
+    // the same candle (e.g. after a restart) keeps the first record.
+    const { record } = this.lifecycle.register({
+      strategyId: subscription.strategy.id,
+      strategyVersion: subscription.strategy.version,
+      symbol: subscription.symbol,
+      timeframe: subscription.timeframe,
+      candleOpenMs: extracted.candleOpenMs,
+      candleCloseMs: extracted.candleCloseMs,
+      direction: extracted.action,
+      waitCategory: extracted.waitCategory,
+      failedConditions: extracted.failedConditions,
+      publishedAtMs,
+      toleranceMs,
+      dataReceivedAt: timing.dataReceivedAt,
+      analysisStartedAt: timing.analysisStartedAt,
+      analysisCompletedAt: timing.analysisCompletedAt,
+      entryMs: extracted.entryMs,
+      expirationMs: extracted.expirationMs,
+      referencePrice: extracted.referencePrice,
+      observedQuote:
+        mainFetch && typeof mainFetch.observedQuote === "object"
+          ? (mainFetch.observedQuote as Record<string, unknown>)
+          : null,
+    });
+
     const publication: Publication = {
+      analysisId: record.analysisId,
       strategyId: subscription.strategy.id,
       strategyVersion: subscription.strategy.version,
       symbol: subscription.symbol,
@@ -511,6 +573,8 @@ export class LiveAnalysisService {
     }
 
     const record = {
+      analysisId: publication.analysisId,
+      lifecycleState: this.lifecycle.get(publication.analysisId)?.state ?? null,
       candleId: publication.candleId,
       strategyId: publication.strategyId,
       strategyVersion: publication.strategyVersion,
@@ -535,6 +599,41 @@ export class LiveAnalysisService {
   }
 
   // ---------------------------------------------------------------------- view
+
+  /** Lifecycle records, newest candle first (A.5). */
+  listLifecycle(filter: { symbol?: string; timeframe?: GatewayTimeframe; limit?: number }): AnalysisRecord[] {
+    this.lifecycle.refresh(this.sourceNow());
+    return this.lifecycle.list(filter);
+  }
+
+  private cyclePhase(subscription: Subscription, dataState: DataState, expectedMs: number): CyclePhase {
+    const cycle = subscription.cycle;
+    const error = subscription.lastError;
+
+    if (error && dataState !== "CURRENT") {
+      return CONNECTION_ERROR_PREFIXES.some((prefix) => error.code.startsWith(prefix))
+        ? "CONNECTION_FAILURE"
+        : "ANALYSIS_FAILURE";
+    }
+
+    if (cycle) {
+      return cycle.inFlight
+        ? "COLLECTING_AND_ANALYZING"
+        : cycle.awaitingSource
+          ? "AWAITING_SOURCE_DATA"
+          : "COLLECTING_AND_ANALYZING";
+    }
+
+    if (dataState === "CURRENT") {
+      return "AWAITING_CANDLE_CLOSE";
+    }
+
+    if (subscription.lastCycleCloseMs === expectedMs) {
+      return "SOURCE_DATA_NOT_PUBLISHED";
+    }
+
+    return subscription.latest ? "AWAITING_CANDLE_CLOSE" : "NOT_STARTED";
+  }
 
   private view(subscription: Subscription): Record<string, unknown> {
     const nowMs = this.now();
@@ -572,6 +671,7 @@ export class LiveAnalysisService {
       nextCloseTime: iso(expected + interval),
       dataState,
       cycle: {
+        phase: this.cyclePhase(subscription, dataState, expected),
         running: subscription.cycle !== null,
         forCandleClose: iso(subscription.cycle?.expectedCloseMs),
         attempts: subscription.cycle?.attempts ?? 0,
@@ -596,13 +696,20 @@ export class LiveAnalysisService {
     nowMs: number,
   ): Record<string, unknown> {
     const { extracted } = publication;
-    const toleranceMs = this.toleranceMs[publication.timeframe];
-    const delayMs = publication.publishedAtMs - publication.candleCloseMs;
+    this.lifecycle.refresh(this.sourceNow());
+    const record = this.lifecycle.get(publication.analysisId) ?? null;
+    // Validity comes from the first publication of this analysis id and is
+    // never restarted by a later read or re-analysis.
+    const toleranceMs = record?.timeliness.toleranceMs ?? this.toleranceMs[publication.timeframe];
+    const delayMs =
+      record?.timeliness.publicationDelayMs ?? publication.publishedAtMs - publication.candleCloseMs;
     const timeliness = delayMs <= toleranceMs ? "ON_TIME" : "LATE";
     let status: SignalStatus;
 
     if (dataState !== "CURRENT") {
       status = "NOT_CURRENT";
+    } else if (record?.state === "INVALID") {
+      status = "INVALID";
     } else if (extracted.action === "WAIT") {
       status = "WAIT";
     } else if (extracted.expirationMs !== null && nowMs >= extracted.expirationMs) {
@@ -627,10 +734,12 @@ export class LiveAnalysisService {
     }
 
     return {
+      analysisId: publication.analysisId,
       candleId: publication.candleId,
+      lifecycle: record ? { ...record, current: dataState === "CURRENT" } : null,
       candleOpenTime: iso(publication.candleOpenMs),
       candleCloseTime: iso(publication.candleCloseMs),
-      publishedAt: iso(publication.publishedAtMs),
+      publishedAt: record?.timeline.publishedAt ?? iso(publication.publishedAtMs),
       timing: publication.timing,
       signal: {
         action: extracted.action,

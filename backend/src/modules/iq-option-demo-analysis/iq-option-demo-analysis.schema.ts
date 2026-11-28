@@ -57,6 +57,9 @@ export const iqOptionDemoAnalysisResponseSchema = z.object({
     expirationTime: z.string().min(1).nullable(),
   }),
   reasons: z.array(z.string().min(1)).min(1),
+  // A.5: optional so older payloads still validate.
+  waitCategory: z.enum(["DATA", "TEMPORAL", "STRATEGY_FILTER"]).nullable().optional(),
+  failedConditions: z.array(z.string().min(1)).optional(),
   disclaimer: z.string().min(1),
   tracking: trackingSchema.optional(),
 });

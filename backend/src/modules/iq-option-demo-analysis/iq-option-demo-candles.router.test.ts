@@ -58,6 +58,31 @@ describe("GET /api/v1/iq-option/demo/candles", () => {
     });
   });
 
+  it("serves native M5 candles for the M5 chart (A.6)", async () => {
+    const m5 = { ...validPayload, timeframe: "5m" as const };
+    const getIqOptionDemoCandles = vi.fn().mockResolvedValue(m5);
+    const app = createApp({ quantEngineIqOptionDemoCandleClient: { getIqOptionDemoCandles } });
+
+    const response = await request(app)
+      .get("/api/v1/iq-option/demo/candles")
+      .query({ symbol: "GBPUSD-OTC", timeframe: "5m", limit: 60 })
+      .expect(200);
+
+    expect(response.body.data.timeframe).toBe("5m");
+    expect(getIqOptionDemoCandles).toHaveBeenCalledWith({ symbol: "GBPUSD-OTC", timeframe: "5m", limit: 60 });
+  });
+
+  it("rejects timeframes without a strategy", async () => {
+    const getIqOptionDemoCandles = vi.fn();
+    const app = createApp({ quantEngineIqOptionDemoCandleClient: { getIqOptionDemoCandles } });
+
+    await request(app)
+      .get("/api/v1/iq-option/demo/candles")
+      .query({ symbol: "GBPUSD-OTC", timeframe: "15m", limit: 60 })
+      .expect(400);
+    expect(getIqOptionDemoCandles).not.toHaveBeenCalled();
+  });
+
   it("rejects assets outside the approved OTC list", async () => {
     const getIqOptionDemoCandles = vi.fn();
 
@@ -80,7 +105,7 @@ describe("GET /api/v1/iq-option/demo/candles", () => {
       error: {
         code: "INVALID_IQ_OPTION_DEMO_CANDLES_REQUEST",
         message:
-          "A supported OTC symbol, timeframe 1m and limit between 1 and 1000 are required.",
+          "A supported OTC symbol, timeframe 1m or 5m and limit between 1 and 1000 are required.",
       },
     });
 

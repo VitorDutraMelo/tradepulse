@@ -14,6 +14,7 @@ import { GatewayAnalysisClient } from "./modules/iq-gateway/gateway-analysis.cli
 import { createPythonWorkerSpawner, GatewayWorker } from "./modules/iq-gateway/gateway-worker";
 import { createIqGatewayRouter } from "./modules/iq-gateway/iq-gateway.router";
 import { LiveAnalysisService } from "./modules/iq-gateway/live-analysis.service";
+import { AnalysisLifecycleRegistry } from "./modules/iq-gateway/signal-lifecycle";
 import { jsonLogger, silentLogger } from "./modules/iq-gateway/logger";
 import { createIqOptionSignalRouter } from "./modules/iq-option-signals/iq-option-signal.router";
 import { createMarketAnalysisRouter } from "./modules/market-analysis/market-analysis.router";
@@ -83,6 +84,13 @@ export function createApp(dependencies: AppDependencies = {}) {
       maxSubscriptions: env.IQ_LIVE_MAX_SUBSCRIPTIONS,
       subscriptionTtlMs: env.IQ_LIVE_SUBSCRIPTION_TTL_MS,
       publicationLogPath: env.NODE_ENV === "test" ? null : env.PUBLICATION_LOG_PATH,
+      lifecycle: new AnalysisLifecycleRegistry({
+        storePath: env.NODE_ENV === "test" ? null : env.LIFECYCLE_STORE_PATH,
+        onPersistError: (error) =>
+          logger("warn", "lifecycle_store_write_failed", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      }),
       logger,
     });
 

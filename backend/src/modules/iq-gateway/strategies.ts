@@ -23,6 +23,9 @@ export type ExtractedAnalysis = {
   /** Final action field emitted by the engine itself. */
   engineAction: "CALL" | "PUT" | "WAIT";
   reasons: string[];
+  /** A.3/A.5 diagnostic: DATA | TEMPORAL | STRATEGY_FILTER | DELIBERATE_BLOCK (null if absent). */
+  waitCategory: string | null;
+  failedConditions: string[];
   referencePrice: number | null;
   entryMs: number | null;
   expirationMs: number | null;
@@ -42,6 +45,10 @@ export type StrategyDefinition = {
   parse: (payload: unknown) => Record<string, unknown>;
   extract: (payload: Record<string, unknown>) => ExtractedAnalysis;
 };
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
 
 function requireMs(value: unknown, field: string): number {
   const parsed = parseIso(value);
@@ -75,6 +82,8 @@ export const M1_TREND_STRATEGY: StrategyDefinition = {
       action,
       engineAction: action,
       reasons: payload.reasons as string[],
+      waitCategory: typeof payload.waitCategory === "string" ? payload.waitCategory : null,
+      failedConditions: stringList(payload.failedConditions),
       referencePrice: typeof reference.price === "number" ? reference.price : null,
       entryMs: parseIso(reference.entryTime),
       expirationMs: parseIso(reference.expirationTime),
@@ -103,6 +112,8 @@ export const M5_ENGINE_STRATEGY: StrategyDefinition = {
       action: decision.candidateAction as ExtractedAnalysis["action"],
       engineAction: decision.action as ExtractedAnalysis["engineAction"],
       reasons: decision.reasons as string[],
+      waitCategory: typeof decision.waitCategory === "string" ? decision.waitCategory : null,
+      failedConditions: stringList(decision.failedConditions),
       referencePrice: typeof candle.close === "number" ? candle.close : null,
       entryMs: parseIso(decision.theoreticalEntryTime),
       expirationMs: parseIso(decision.theoreticalExpirationTime),

@@ -53,6 +53,8 @@ const envSchema = z.object({
   SIGNAL_TOLERANCE_M5_MS: positiveInt(0, 300000, 30000),
 
   PUBLICATION_LOG_PATH: z.string().default("data/runtime/publications.jsonl"),
+  /* A.5: append-only lifecycle event log (survives backend restarts). */
+  LIFECYCLE_STORE_PATH: z.string().default("data/runtime/lifecycle.jsonl"),
 });
 
 const parsedEnvironment = envSchema.safeParse(process.env);
@@ -77,4 +79,8 @@ export const env = {
     rawEnvironment.PUBLICATION_LOG_PATH.trim() === ""
       ? null
       : path.resolve(rawEnvironment.PUBLICATION_LOG_PATH),
+  LIFECYCLE_STORE_PATH:
+    rawEnvironment.LIFECYCLE_STORE_PATH.trim() === ""
+      ? null
+      : path.resolve(rawEnvironment.LIFECYCLE_STORE_PATH),
 };
