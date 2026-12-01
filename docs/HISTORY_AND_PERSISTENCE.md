@@ -12,7 +12,8 @@
 | Arquivo | `backend/data/history/tradepulse.sqlite` (`HISTORY_DB_PATH`; vazio desativa o histórico). Fora do Git (`backend/data/`, `*.sqlite*`) |
 | Modo | WAL, `foreign_keys = ON`, `busy_timeout = 5000`, `synchronous = NORMAL` |
 | Transações | `BEGIN IMMEDIATE` (trava de escrita adquirida no início); qualquer erro faz `ROLLBACK` de tudo |
-| Aviso | O Node 22 imprime `ExperimentalWarning: SQLite is an experimental feature`. É esperado e não afeta o funcionamento |
+| Aviso | O Node 22 imprime `ExperimentalWarning: SQLite is an experimental feature`. É esperado e não afeta o funcionamento. O Node 24.22 não imprime o aviso |
+| **Pasta sincronizada** | **Não** guardar o banco em OneDrive, Dropbox, Google Drive ou iCloud: o cliente de sincronização pode travar ou enviar pela metade os arquivos `-wal`/`-shm` e corromper o banco. O clone do proprietário está dentro do OneDrive, então o caminho padrão também está. Definir `HISTORY_DB_PATH`, por exemplo `%LOCALAPPDATA%\TradePulse\tradepulse.sqlite`. O backend registra `history_db_in_synchronised_folder` na inicialização quando detecta isso |
 
 ## Esquema (migração 1, `history_core`)
 
@@ -30,6 +31,17 @@
 Índices: `(symbol, timeframe, candle_close_time)`, `(strategy_id, strategy_version, candle_close_time)`,
 `direction`, `wait_category`, `candle_close_time`, `analysis_state.state`, `analysis_state.evaluation_status`,
 `evaluations (methodology_version, status, outcome)`, eventos e tentativas por análise.
+
+## Migração 2 (`audit_integrity`, revisão do A.7)
+
+| Garantia | Trigger |
+|---|---|
+| `settlement_attempts` somente de acréscimo | recusa `UPDATE` e `DELETE` |
+| `imports` somente de acréscimo | recusa `UPDATE` e `DELETE` |
+| `analysis_state` só segue o log de eventos | `INSERT`/`UPDATE` exigem um evento da mesma análise com `to_state` igual ao estado; `UPDATE` exige evento mais novo |
+| `analysis_state` não pode ser apagado | recusa `DELETE` |
+
+Bancos criados na versão 1 são atualizados automaticamente na inicialização, sem perder dados (testado).
 
 ## Migrações
 
@@ -49,7 +61,8 @@ refresh por tempo / liquidação
 ```
 
 - **Idempotência:** a primeira publicação de um `analysisId` vence. Uma repetição devolve o registro gravado.
-- **Concorrência:** dois backends no mesmo arquivo não duplicam a análise (chave primária). Uma transição feita a partir de um estado desatualizado é recusada (`Concurrent change`) e a memória não muda.
+- **Concorrência:** dois backends no mesmo arquivo não duplicam a análise (chave primária). Uma transição feita a partir de um estado desatualizado é recusada pelo banco (`ConcurrentChangeError`). O processo que perdeu a disputa **ressincroniza a memória a partir do banco**. A atualização por tempo e a liquidação seguem normalmente; antes da revisão do A.7 esse processo ficava preso no estado antigo.
+- **Isolamento na liquidação:** um erro em uma análise não interrompe a passada; as demais continuam e a análise com erro é tentada de novo mais tarde.
 - **Banco antes da memória:** se a gravação falha, o estado em memória não é alterado.
 - **Reinício:** na inicialização o backend reaplica as migrações, importa o log do A.5 (se houver), carrega os registros pendentes (nunca descartados da memória) e retoma a liquidação.
 

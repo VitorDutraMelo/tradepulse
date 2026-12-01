@@ -212,6 +212,44 @@ describe("experimental settlement", () => {
     expect(restored.history.map((entry) => entry.state)).toEqual(["CANDIDATE_PUBLISHED", "AWAITING_EVALUATION", "EVALUATED"]);
   });
 
+  it("two processes on one database: one evaluation, the other resynchronises and keeps going", async () => {
+    const location = path.join(mkdtempSync(path.join(os.tmpdir(), "tp-two-")), "h.sqlite");
+    const nowRef = { ms: CLOSE };
+    const a = setup(location, nowRef);
+    const b = setup(location, nowRef);
+    for (const ctx of [a, b]) {
+      ctx.registry.register(input());
+      ctx.registry.register(input({ symbol: "GBPUSD-OTC", closeMs: CLOSE + MINUTE }));
+      ctx.gateway.candles = [{ openMs: CLOSE, close: 1.2 }, { openMs: CLOSE + MINUTE, close: 1.0 }];
+    }
+    nowRef.ms = CLOSE + 3 * MINUTE;
+
+    await a.service.runOnce();
+    await expect(b.service.runOnce()).resolves.toBeUndefined();
+
+    expect(b.registry.list().map((record) => record.state)).toEqual(["EVALUATED", "EVALUATED"]);
+    expect(evaluations(a.db)).toHaveLength(2);
+    expect(b.gateway.calls).toHaveLength(0); // b resynchronised first: no needless source read
+  });
+
+  it("one failing record never blocks the others in the same pass", async () => {
+    const ctx = setup();
+    const first = ctx.registry.register(input()).record;
+    const second = ctx.registry.register(input({ symbol: "GBPUSD-OTC" })).record;
+    ctx.gateway.candles = [{ openMs: CLOSE, close: 1.2 }];
+    ctx.nowRef.ms = CLOSE + MINUTE + 3_000;
+    const original = ctx.registry.evaluate.bind(ctx.registry);
+    ctx.registry.evaluate = ((id: string, ...rest: Parameters<typeof original> extends [string, ...infer R] ? R : never) => {
+      if (id === first.analysisId) throw new Error("disk I/O error (simulated)");
+      return original(id, ...rest);
+    }) as typeof ctx.registry.evaluate;
+
+    await expect(ctx.service.runOnce()).resolves.toBeUndefined();
+
+    expect(first.state).toBe("AWAITING_EVALUATION");
+    expect(second.state).toBe("EVALUATED");
+  });
+
   it("does nothing in mode off", async () => {
     const ctx = setup();
     const off = new SettlementService(ctx.gateway as never, ctx.registry, ctx.store, { mode: "off", now: () => CLOSE + 10 * MINUTE });

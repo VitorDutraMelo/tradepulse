@@ -168,4 +168,42 @@ CREATE TABLE imports (
 );
 `,
   },
+  {
+    // Review of A.7: enforce in the database what the documentation promised.
+    version: 2,
+    name: "audit_integrity",
+    sql: `
+-- Settlement attempts and imports are append-only.
+CREATE TRIGGER attempts_no_update BEFORE UPDATE ON settlement_attempts
+BEGIN SELECT RAISE(ABORT, 'settlement attempts are append-only'); END;
+CREATE TRIGGER attempts_no_delete BEFORE DELETE ON settlement_attempts
+BEGIN SELECT RAISE(ABORT, 'settlement attempts are append-only'); END;
+CREATE TRIGGER imports_no_update BEFORE UPDATE ON imports
+BEGIN SELECT RAISE(ABORT, 'imports are append-only'); END;
+CREATE TRIGGER imports_no_delete BEFORE DELETE ON imports
+BEGIN SELECT RAISE(ABORT, 'imports are append-only'); END;
+
+-- The current-state projection can only follow the event log: every row
+-- must point to an event of the same analysis whose target is that state,
+-- and an update must point to a newer event. It can never be deleted.
+CREATE TRIGGER analysis_state_insert_follows_events BEFORE INSERT ON analysis_state
+WHEN NOT EXISTS (
+  SELECT 1 FROM lifecycle_events e
+   WHERE e.seq = NEW.last_event_seq AND e.analysis_id = NEW.analysis_id AND e.to_state = NEW.state
+)
+BEGIN SELECT RAISE(ABORT, 'analysis_state must follow a lifecycle event'); END;
+
+CREATE TRIGGER analysis_state_update_follows_events BEFORE UPDATE ON analysis_state
+WHEN NEW.analysis_id <> OLD.analysis_id
+  OR NEW.last_event_seq <= OLD.last_event_seq
+  OR NOT EXISTS (
+    SELECT 1 FROM lifecycle_events e
+     WHERE e.seq = NEW.last_event_seq AND e.analysis_id = NEW.analysis_id AND e.to_state = NEW.state
+  )
+BEGIN SELECT RAISE(ABORT, 'analysis_state must follow a newer lifecycle event'); END;
+
+CREATE TRIGGER analysis_state_no_delete BEFORE DELETE ON analysis_state
+BEGIN SELECT RAISE(ABORT, 'analysis_state cannot be deleted'); END;
+`,
+  },
 ];

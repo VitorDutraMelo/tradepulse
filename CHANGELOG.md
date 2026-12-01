@@ -2,6 +2,20 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [Revisão do A.7] — 2026-12-01 — não publicada (aguardando autorização)
+
+### Corrigido
+- Dois backends no mesmo banco: o processo que perdia a disputa de uma transição ficava preso no estado antigo; a atualização
+  por tempo lançava erro (`GET /live` responderia 500) e a liquidação abortava a passada inteira. Agora ele ressincroniza a
+  partir do banco (`ConcurrentChangeError`) e segue normalmente, sem duplicar nada.
+- Um erro em uma análise não interrompe mais a passada de liquidação das demais.
+- Migração 2 (`audit_integrity`): `settlement_attempts` e `imports` passam a ser somente de acréscimo, e `analysis_state` só pode
+  seguir um evento do log (antes era possível forjar ou apagar o estado). A documentação prometia isso, mas não havia garantia no banco.
+- Os dados sintéticos dos testes do histórico usavam a origem `iq_option_demo`; agora usam `synthetic:test`.
+
+### Adicionado
+- Aviso `history_db_in_synchronised_folder` quando o banco está em OneDrive/Dropbox/Google Drive/iCloud (o clone do proprietário está no OneDrive).
+
 ## [Bloco A.7] — 2026-11-28 — branch `feat/tradepulse-v2-frontend`
 
 ### Adicionado

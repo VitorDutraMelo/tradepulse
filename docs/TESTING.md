@@ -4,7 +4,20 @@
 > provam a lógica com dados simulados; o comportamento com a fonte real ainda precisa ser
 > comprovado pelo procedimento ao final deste documento.
 
-## Resultados atuais (28/11/2026, bloco A.7; Node 22.23, Python 3.14.6)
+## Revisão do A.7 (01/12/2026; Node 22.23 e Node 24.22, Python 3.14.6)
+
+| Verificação | A.7 (`4f0e8d7`) | Depois da revisão |
+|---|---|---|
+| Python `pytest` / `ruff` | 344 / 0 erros | **344 / 0 erros** (sem mudanças) |
+| Backend `vitest` | 184 | **198** (concorrência entre processos, isolamento na liquidação, migração 2, atualização de banco v1, aviso de pasta sincronizada) |
+| Frontend `vitest` | 50 | **50** |
+| Backend e frontend no **Node 24.22** (Linux) | não executado | **198 + 50 aprovados** |
+| Typecheck e build backend e frontend | passa | passa |
+| **Total** | 578 | **592** |
+
+O Windows não foi testado (ambiente de nuvem Linux); fica para a validação real.
+
+## Resultados do A.7 (28/11/2026, Node 22.23, Python 3.14.6)
 
 | Verificação | A.5/A.6 (`56b321c`) | Depois do A.7 |
 |---|---|---|

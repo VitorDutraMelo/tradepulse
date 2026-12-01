@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { app, type AppServices } from "./app";
+import { syncedFolderWarning } from "./modules/history/database";
 import { importLifecycleJsonl } from "./modules/history/jsonl-import";
 import { env } from "./config/env";
 import { jsonLogger } from "./modules/iq-gateway/logger";
@@ -10,6 +11,12 @@ const services = app.locals.services as AppServices;
 // A.5/A.7: import the A.5 JSON-lines log into SQLite (idempotent, the file is
 // only read), restore lifecycle records, then resume pending settlements.
 async function restoreHistory(): Promise<void> {
+  const syncWarning = env.HISTORY_DB_PATH ? syncedFolderWarning(env.HISTORY_DB_PATH) : null;
+
+  if (syncWarning) {
+    jsonLogger("warn", "history_db_in_synchronised_folder", { warning: syncWarning });
+  }
+
   if (services.historyDb && services.historyStore && env.LIFECYCLE_STORE_PATH) {
     const result = await importLifecycleJsonl(services.historyDb, services.historyStore, env.LIFECYCLE_STORE_PATH);
     jsonLogger("info", "lifecycle_jsonl_import", { ...result, sourcePath: path.basename(result.sourcePath) });

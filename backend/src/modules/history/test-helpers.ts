@@ -16,7 +16,8 @@ export function details(overrides: Partial<AnalysisDetails> = {}): AnalysisDetai
     collectionLatencyMs: 900,
     processingLatencyMs: 200,
     attempts: 1,
-    dataSource: "iq_option_demo",
+    // Never the real source name: synthetic rows must be unmistakable.
+    dataSource: "synthetic:test",
     accountMode: "PRACTICE",
     ...overrides,
   };

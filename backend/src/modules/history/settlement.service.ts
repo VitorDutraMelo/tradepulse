@@ -2,7 +2,11 @@ import { iqOptionDemoCandlesResponseSchema } from "../iq-option-demo-analysis/iq
 import { EXPERIMENTAL_METHODOLOGY } from "../iq-gateway/evaluation-methodology";
 import { GatewayError, type GatewayWorker } from "../iq-gateway/gateway-worker";
 import { silentLogger, type Logger } from "../iq-gateway/logger";
-import type { AnalysisLifecycleRegistry, AnalysisRecord } from "../iq-gateway/signal-lifecycle";
+import {
+  ConcurrentChangeError,
+  type AnalysisLifecycleRegistry,
+  type AnalysisRecord,
+} from "../iq-gateway/signal-lifecycle";
 import { parseIso, timeframeMs } from "../iq-gateway/timeframes";
 import type { SqliteLifecycleStore } from "./sqlite-lifecycle-store";
 
@@ -115,7 +119,23 @@ export class SettlementService {
 
       for (const record of due) {
         if (this.stopped) break;
-        await this.settle(record);
+
+        // One record's failure never blocks the others in the same pass.
+        try {
+          await this.settle(record);
+        } catch (error) {
+          if (error instanceof ConcurrentChangeError) {
+            // Settled by another process; memory is now in sync.
+            this.forget(record.analysisId);
+            continue;
+          }
+
+          this.log("warn", "settlement_record_failed", {
+            analysisId: record.analysisId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          this.backoff(record.analysisId, this.now());
+        }
       }
     })().finally(() => {
       this.running = null;

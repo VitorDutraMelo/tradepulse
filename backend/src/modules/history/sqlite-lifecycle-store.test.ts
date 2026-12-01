@@ -57,7 +57,7 @@ describe("SQLite lifecycle persistence", () => {
 
     expect(JSON.parse(row.indicators)).toMatchObject({ ema9: 1.1 });
     expect(row.total_latency_ms).toBe(1500);
-    expect(row.data_source).toBe("iq_option_demo");
+    expect(row.data_source).toBe("synthetic:test");
     expect(JSON.parse(row.reasons)).toEqual(["rule evaluation"]);
   });
 
@@ -80,11 +80,27 @@ describe("SQLite lifecycle persistence", () => {
     expect(second.created).toBe(false);
     expect(second.record.analysisId).toBe(first.record.analysisId);
 
-    // a moves the record; b still holds the old state and must be refused.
+    // a moves the record; b's stale write is refused by the database and b
+    // resynchronises from it instead of failing (review of A.7).
     a.registry.refresh(CLOSE + MINUTE);
-    expect(() => b.registry.refresh(CLOSE + MINUTE)).toThrow(/Concurrent change/);
-    expect(b.registry.get(first.record.analysisId)!.state).toBe("CANDIDATE_PUBLISHED");
+    expect(() => b.registry.refresh(CLOSE + MINUTE)).not.toThrow();
+    expect(b.registry.get(first.record.analysisId)!.state).toBe("AWAITING_EVALUATION");
+    expect(b.registry.get(first.record.analysisId)!.history).toHaveLength(2);
     expect((a.db.prepare("SELECT COUNT(*) AS n FROM lifecycle_events").get() as any).n).toBe(2);
+  });
+
+  it("rethrows a concurrent direct transition after resynchronising memory", () => {
+    const location = file();
+    const a = open(location);
+    const b = open(location);
+    const { record } = a.registry.register(input());
+    b.registry.register(input());
+    a.registry.refresh(CLOSE + MINUTE);
+    a.registry.evaluate(record.analysisId, { openMs: CLOSE, close: 1.2 }, CLOSE + MINUTE + 1);
+
+    expect(() => b.registry.transition(record.analysisId, "AWAITING_EVALUATION", CLOSE + MINUTE, "stale")).toThrow(/Concurrent change/);
+    expect(b.registry.get(record.analysisId)!.state).toBe("EVALUATED");
+    expect(b.registry.get(record.analysisId)!.evaluation.theoretical?.outcome).toBe("FAVORABLE");
   });
 
   it("never evaluates the same analysis twice under one methodology", () => {

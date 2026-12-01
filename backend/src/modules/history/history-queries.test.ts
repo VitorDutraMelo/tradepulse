@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AnalysisLifecycleRegistry } from "../iq-gateway/signal-lifecycle";
 import { openHistoryDatabase } from "./database";
 import { HistoryQueries, percentile, toCsv, wilson } from "./history-queries";
+import { MIGRATIONS } from "./migrations";
 import { SqliteLifecycleStore } from "./sqlite-lifecycle-store";
 import { CLOSE, MINUTE, input, waitInput } from "./test-helpers";
 
@@ -108,7 +109,8 @@ describe("history filters and pagination", () => {
     [{ symbol: "GBPUSD-OTC" }, 1],
     [{ timeframe: "5m" }, 1],
     [{ strategyVersion: "1.1.0" }, 10],
-    [{ dataSource: "iq_option_demo" }, 11],
+    [{ dataSource: "synthetic:test" }, 11],
+    [{ dataSource: "iq_option_demo" }, 0],
     [{ from: new Date(CLOSE - 4 * MINUTE).toISOString(), to: new Date(CLOSE).toISOString() }, 3],
     [{ methodologyVersion: "exp-close-to-close-1candle@1" }, 4],
   ])("filters %o", (filter, expected) => {
@@ -148,7 +150,7 @@ describe("export", () => {
     const csv = toCsv(rows, meta);
     const [header, ...lines] = csv.trim().split("\r\n");
 
-    expect(meta).toMatchObject({ schemaVersion: 1, exportFormatVersion: 1, methodology: { version: "exp-close-to-close-1candle@1" } });
+    expect(meta).toMatchObject({ schemaVersion: MIGRATIONS.length, exportFormatVersion: 1, methodology: { version: "exp-close-to-close-1candle@1" } });
     expect(header.split(",")).toEqual(expect.arrayContaining(["analysisId", "theoreticalOutcome", "methodologyVersion", "schemaVersion"]));
     expect(lines).toHaveLength(7); // 6 M1 + 1 M5 CALL
     expect(csv).toContain('"{""ema9"":1.1'); // JSON cells are quoted and escaped

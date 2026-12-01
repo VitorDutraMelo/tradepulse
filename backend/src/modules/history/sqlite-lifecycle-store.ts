@@ -4,7 +4,7 @@ import type {
   LifecycleStore,
   TransitionChange,
 } from "../iq-gateway/signal-lifecycle";
-import { TERMINAL_STATES } from "../iq-gateway/signal-lifecycle";
+import { ConcurrentChangeError, TERMINAL_STATES } from "../iq-gateway/signal-lifecycle";
 import { transaction, type HistoryDatabase } from "./database";
 
 /**
@@ -132,7 +132,7 @@ export class SqliteLifecycleStore implements LifecycleStore {
 
       // Optimistic check: another writer may already have moved this record.
       if (!current || current.state !== change.from) {
-        throw new Error(
+        throw new ConcurrentChangeError(
           `Concurrent change on ${change.analysisId}: expected ${change.from}, found ${current?.state ?? "nothing"}.`,
         );
       }

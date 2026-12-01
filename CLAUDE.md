@@ -70,6 +70,8 @@ código do `backend/` e só roda com `backend/node_modules` instalado.
 - WAIT, atrasados, inválidos, indisponíveis e pendentes nunca entram na taxa; amostra vazia = indisponível, nunca 0%.
 - Resultados são teóricos: nunca chamá-los de operações, ganhos ou lucro. Métricas descritivas não são validação estatística.
 - Não apagar os arquivos JSON/JSONL legados; a importação só lê.
+- Não guardar o banco em pasta sincronizada (OneDrive etc.): usar `HISTORY_DB_PATH` local. O backend avisa na inicialização.
+- Esquema atual: migração 2 (`audit_integrity`). Testes não devem fixar o número da versão; usar `MIGRATIONS.length`.
 
 ## Frontend (A.6) — regras
 

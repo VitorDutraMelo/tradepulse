@@ -4,7 +4,14 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { MigrationIntegrityError, migrate, openHistoryDatabase, schemaVersion, transaction } from "./database";
+import {
+  MigrationIntegrityError,
+  migrate,
+  openHistoryDatabase,
+  schemaVersion,
+  syncedFolderWarning,
+  transaction,
+} from "./database";
 import { MIGRATIONS } from "./migrations";
 import { SqliteLifecycleStore } from "./sqlite-lifecycle-store";
 import { AnalysisLifecycleRegistry } from "../iq-gateway/signal-lifecycle";
@@ -13,6 +20,25 @@ import { input } from "./test-helpers";
 function tempDb() {
   return path.join(mkdtempSync(path.join(os.tmpdir(), "tp-history-")), "history.sqlite");
 }
+
+describe("synchronised folder warning (review of A.7)", () => {
+  it.each([
+    ["C:\\Users\\owner\\OneDrive\\Documents\\GitHub\\tradepulse\\backend\\data\\history\\tradepulse.sqlite", "OneDrive"],
+    ["C:\\Users\\x\\OneDrive - Empresa\\tp\\h.sqlite", "OneDrive - Empresa"],
+    ["/home/x/Dropbox/tp/h.sqlite", "Dropbox"],
+    ["/Users/x/Library/Mobile Documents/iCloud Drive/h.sqlite", "iCloud Drive"],
+  ])("warns for %s", (location, folder) => {
+    expect(syncedFolderWarning(location)).toContain(folder);
+  });
+
+  it.each([
+    "C:\\Users\\owner\\AppData\\Local\\TradePulse\\tradepulse.sqlite",
+    "/home/user/tradepulse/backend/data/history/tradepulse.sqlite",
+    "C:\\data\\NotOneDriveRelated.sqlite",
+  ])("stays silent for a local path %s", (location) => {
+    expect(syncedFolderWarning(location)).toBeNull();
+  });
+});
 
 describe("migrations", () => {
   it("creates the schema once and is idempotent on reopen", () => {
@@ -45,8 +71,65 @@ describe("migrations", () => {
   it("applies a new migration on top of an existing database", () => {
     const file = tempDb();
     openHistoryDatabase(file).close();
-    const db = openHistoryDatabase(file, [...MIGRATIONS, { version: 2, name: "extra", sql: "CREATE TABLE extra (x)" }]);
-    expect(schemaVersion(db)).toBe(2);
+    const next = MIGRATIONS.length + 1;
+    const db = openHistoryDatabase(file, [...MIGRATIONS, { version: next, name: "extra", sql: "CREATE TABLE extra (x)" }]);
+    expect(schemaVersion(db)).toBe(next);
+  });
+});
+
+describe("upgrade of an existing v1 database (review of A.7)", () => {
+  it("applies migration 2 on a v1 database with data, keeps the data and enforces the new triggers", () => {
+    const file = tempDb();
+    const v1 = openHistoryDatabase(file, MIGRATIONS.slice(0, 1));
+    const store = new SqliteLifecycleStore(v1);
+    const registry = new AnalysisLifecycleRegistry({ store });
+    const { record } = registry.register(input());
+    registry.refresh(Date.parse("2026-11-28T12:01:00Z"));
+    store.recordAttempt(record.analysisId, "m", "SOURCE_ERROR", "x");
+    expect(schemaVersion(v1)).toBe(1);
+    v1.close();
+
+    const upgraded = openHistoryDatabase(file);
+    expect(schemaVersion(upgraded)).toBe(2);
+    expect((upgraded.prepare("SELECT state FROM analysis_state").get() as any).state).toBe("AWAITING_EVALUATION");
+    expect(() => upgraded.exec("DELETE FROM settlement_attempts")).toThrow(/append-only/);
+
+    // The upgraded database keeps working through the normal path.
+    const again = new AnalysisLifecycleRegistry({ store: new SqliteLifecycleStore(upgraded) });
+    expect(again.register(input()).created).toBe(false);
+  });
+});
+
+describe("audit integrity (migration 2)", () => {
+  function seeded() {
+    const db = openHistoryDatabase(":memory:");
+    const store = new SqliteLifecycleStore(db);
+    const { record } = new AnalysisLifecycleRegistry({ store }).register(input());
+    store.recordAttempt(record.analysisId, "m", "SOURCE_ERROR", "x");
+    return { db, record };
+  }
+
+  it("makes settlement attempts and imports append-only", () => {
+    const { db } = seeded();
+    db.exec("INSERT INTO imports VALUES ('p', 'h', 1, 1, 1, 0, 't')");
+
+    expect(() => db.exec("UPDATE settlement_attempts SET result = 'SETTLED'")).toThrow(/append-only/);
+    expect(() => db.exec("DELETE FROM settlement_attempts")).toThrow(/append-only/);
+    expect(() => db.exec("UPDATE imports SET lines = 9")).toThrow(/append-only/);
+    expect(() => db.exec("DELETE FROM imports")).toThrow(/append-only/);
+  });
+
+  it("refuses a forged or deleted current state", () => {
+    const { db, record } = seeded();
+
+    expect(() =>
+      db.exec("UPDATE analysis_state SET state = 'EVALUATED', evaluation_status = 'THEORETICAL_RESULT'"),
+    ).toThrow(/must follow a newer lifecycle event/);
+    expect(() => db.exec("DELETE FROM analysis_state")).toThrow(/cannot be deleted/);
+    expect(() =>
+      db.prepare("INSERT INTO analysis_state VALUES (?, 'EVALUATED', 'THEORETICAL_RESULT', '{}', NULL, NULL, 999, 't')").run(record.analysisId),
+    ).toThrow();
+    expect((db.prepare("SELECT state FROM analysis_state").get() as any).state).toBe("CANDIDATE_PUBLISHED");
   });
 });
 

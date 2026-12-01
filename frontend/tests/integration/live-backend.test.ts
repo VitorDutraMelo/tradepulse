@@ -141,7 +141,7 @@ describe.skipIf(!backendReady)('frontend reading the real backend', () => {
     expect(presentation.formatRate(metrics.groups[0].experimentalFavorableRate).headline).toBe('Indisponível');
 
     const csv = await fetch(history.exportUrl('csv', {}));
-    expect(csv.headers.get('x-tradepulse-schema-version')).toBe('1');
+    expect(Number(csv.headers.get('x-tradepulse-schema-version'))).toBeGreaterThanOrEqual(2); // migration 2 (A.7 review)
     expect((await csv.text()).split('\r\n')[0]).toContain('methodologyVersion');
   });
 

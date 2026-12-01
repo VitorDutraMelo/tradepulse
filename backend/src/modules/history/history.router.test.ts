@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../../app";
 import { AnalysisLifecycleRegistry } from "../iq-gateway/signal-lifecycle";
 import { openHistoryDatabase } from "./database";
+import { MIGRATIONS } from "./migrations";
 import { SqliteLifecycleStore } from "./sqlite-lifecycle-store";
 import { CLOSE, MINUTE, input, waitInput } from "./test-helpers";
 
@@ -48,20 +49,20 @@ describe("history API", () => {
     expect(metrics.groups[0].experimentalFavorableRate).toMatchObject({ numerator: 1, denominator: 1 });
     expect((await request(server).get(`${BASE}/wait-causes`).expect(200)).body.data.byCategory).toEqual({ DATA: 1 });
     expect((await request(server).get(`${BASE}/methodology`).expect(200)).body.data.status).toBe("EXPERIMENTAL");
-    expect((await request(server).get(`${BASE}/status`).expect(200)).body.data.schemaVersion).toBe(1);
+    expect((await request(server).get(`${BASE}/status`).expect(200)).body.data.schemaVersion).toBe(MIGRATIONS.length);
   });
 
   it("exports CSV and JSON with schema and methodology versions", async () => {
     const server = app();
     const csv = await request(server).get(`${BASE}/export?format=csv`).expect(200);
     expect(csv.headers["content-type"]).toContain("text/csv");
-    expect(csv.headers["x-tradepulse-schema-version"]).toBe("1");
+    expect(csv.headers["x-tradepulse-schema-version"]).toBe(String(MIGRATIONS.length));
     expect(csv.headers["x-tradepulse-methodology"]).toBe("exp-close-to-close-1candle@1");
     expect(csv.headers["content-disposition"]).toMatch(/attachment; filename="tradepulse-history-/);
     expect(csv.text.split("\r\n")[0]).toContain("analysisId");
 
     const json = await request(server).get(`${BASE}/export?format=json&direction=WAIT`).expect(200);
-    expect(json.body.meta).toMatchObject({ schemaVersion: 1, exportFormatVersion: 1, rowCount: 1 });
+    expect(json.body.meta).toMatchObject({ schemaVersion: MIGRATIONS.length, exportFormatVersion: 1, rowCount: 1 });
     expect(JSON.stringify(json.body)).not.toMatch(/password|IQ_OPTION_DEMO_EMAIL|ssid/i);
   });
 

@@ -10,8 +10,8 @@ _Atualizado em 28/11/2026, após a publicação do A.7._
 | Branch de desenvolvimento | `feat/tradepulse-v2-frontend` |
 | Último bloco entregue | **A.7** (histórico e avaliação) |
 | Checkpoints anteriores | `56b321c` (A.5 + A.6, aceitos provisoriamente), `0bde55a` (A.3 + A.4), `9c0107c` (A.1 + A.2) |
-| Estado | Publicado; **aguardando revisão da engenharia**. Não iniciar o A.8 antes dela |
-| Próximo ponto exato | Revisão do A.7 → validação real de 60 min (TESTING.md) → coleta de amostra real → A.8 |
+| Estado | A.7 publicado em `4f0e8d7`. **Revisão do A.7 feita em 01/12/2026, com correções ainda não commitadas** (aguardando autorização do proprietário). Relatório: [A7-REVISAO.md](reports/A7-REVISAO.md) |
+| Próximo ponto exato | Autorização para commit da revisão → (validação real de 60 min e coleta adiadas pelo proprietário) → aprovação do escopo do A.8 proposto em A7-REVISAO.md → A.8 |
 
 Relatórios: [A1-A2](reports/A1-A2-RELATORIO.md), [A3-A4](reports/A3-A4-RELATORIO.md), [A5-A6](reports/A5-A6-RELATORIO.md), [A7](reports/A7-RELATORIO.md).
 Estado detalhado: [PROJECT_STATUS.md](PROJECT_STATUS.md). Roadmap oficial: [ROADMAP.md](ROADMAP.md).
@@ -21,9 +21,9 @@ Estado detalhado: [PROJECT_STATUS.md](PROJECT_STATUS.md). Roadmap oficial: [ROAD
 | Medida | Valor |
 |---|---|
 | Testes Python | 344/344, ruff limpo |
-| Testes backend | 184/184 (inclui a integração Node ↔ Python) |
+| Testes backend | 198/198 após a revisão (inclui a integração Node ↔ Python) |
 | Testes frontend | 50/50 (inclui integração frontend ↔ backend real com SQLite) |
-| Total automatizado | 578 |
+| Total automatizado | 592 após a revisão (578 no commit `4f0e8d7`) |
 | Implementação | 18,5 / 22 ≈ 84% |
 | Validação real | ≈ 5–10% |
 | Validação estatística | 0% |

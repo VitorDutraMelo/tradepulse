@@ -205,6 +205,17 @@ export class InvalidTransitionError extends Error {
   }
 }
 
+/**
+ * The store already holds a newer state for this analysis (another process
+ * moved it). The registry resynchronises its memory copy from the store.
+ */
+export class ConcurrentChangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConcurrentChangeError";
+  }
+}
+
 export function analysisIdOf(
   strategyId: string,
   strategyVersion: string,
@@ -506,12 +517,18 @@ export class AnalysisLifecycleRegistry {
       const lastMs = Date.parse(record.history[record.history.length - 1].at);
       const atMs = Math.max(expirationMs, lastMs);
 
-      if (record.state === "CANDIDATE_PUBLISHED") {
-        this.transition(record.analysisId, "AWAITING_EVALUATION", atMs, "Theoretical expiration reached.");
-        changed.push(record.analysisId);
-      } else if (record.state === "CANDIDATE_LATE") {
-        this.transition(record.analysisId, "EXPIRED", atMs, "Late candidate reached its expiration.");
-        changed.push(record.analysisId);
+      try {
+        if (record.state === "CANDIDATE_PUBLISHED") {
+          this.transition(record.analysisId, "AWAITING_EVALUATION", atMs, "Theoretical expiration reached.");
+          changed.push(record.analysisId);
+        } else if (record.state === "CANDIDATE_LATE") {
+          this.transition(record.analysisId, "EXPIRED", atMs, "Late candidate reached its expiration.");
+          changed.push(record.analysisId);
+        }
+      } catch (error) {
+        // Another process already moved it: memory was resynchronised from
+        // the store; a time-driven refresh never fails a read because of it.
+        if (!(error instanceof ConcurrentChangeError)) throw error;
       }
     }
 
@@ -533,7 +550,12 @@ export class AnalysisLifecycleRegistry {
 
     const plan = this.planTransition(analysisId, to, at, reason, evaluation);
     // Database first: if the write fails, memory is left untouched.
-    this.store?.appendTransition(plan.change);
+    try {
+      this.store?.appendTransition(plan.change);
+    } catch (error) {
+      if (error instanceof ConcurrentChangeError) this.resync(analysisId);
+      throw error;
+    }
     const record = this.commitTransition(plan);
     this.persist({ type: "transition", analysisId, to, at, reason, evaluation });
     return record;
@@ -605,6 +627,16 @@ export class AnalysisLifecycleRegistry {
   }
 
   // ------------------------------------------------------------------ internals
+
+  /** Replaces the memory copy with the stored one (same object identity). */
+  private resync(analysisId: string): void {
+    const stored = this.store?.getAnalysis(analysisId);
+    const current = this.records.get(analysisId);
+
+    if (stored && current) {
+      Object.assign(current, stored);
+    }
+  }
 
   private requireRecord(analysisId: string): AnalysisRecord {
     const record = this.records.get(analysisId);

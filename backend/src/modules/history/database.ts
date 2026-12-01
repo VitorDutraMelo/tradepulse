@@ -20,6 +20,25 @@ export class MigrationIntegrityError extends Error {
   }
 }
 
+/**
+ * SQLite must not live in a folder synchronised by a cloud client (OneDrive,
+ * Dropbox, Google Drive, iCloud): the client can lock or upload the -wal and
+ * -shm files half-written and corrupt the database. Returns a warning, or
+ * null when the path looks local. The default path is not changed: the
+ * owner sets HISTORY_DB_PATH (review of A.7).
+ */
+export function syncedFolderWarning(location: string): string | null {
+  const match = /(^|[\\/])(OneDrive[^\\/]*|Dropbox|Google Drive|My Drive|iCloud Drive|iCloudDrive)([\\/]|$)/i.exec(location);
+
+  if (!match) return null;
+
+  return (
+    `HISTORY_DB_PATH is inside a synchronised folder (${match[2]}). SQLite files there can be locked or ` +
+    "corrupted by the sync client. Set HISTORY_DB_PATH to a local folder outside it, for example " +
+    "%LOCALAPPDATA%\\TradePulse\\tradepulse.sqlite on Windows."
+  );
+}
+
 export function migrationChecksum(migration: Migration): string {
   return createHash("sha256").update(migration.sql).digest("hex");
 }
