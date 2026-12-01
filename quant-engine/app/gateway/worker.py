@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from typing import TextIO
 
 from app.gateway.candle_cache import CandleCache
+from app.gateway.credentials import resolve_credentials, system_store
 from app.gateway.provider import SessionBackedProvider
 from app.gateway.redaction import redact
 from app.gateway.session import GatewayError, IqSession
@@ -206,11 +207,15 @@ def _json_log(stream: TextIO, secrets: tuple[str, ...]) -> Callable[[str, dict],
     return log
 
 
-def build_worker(env: dict[str, str], log_stream: TextIO) -> Worker:
-    email = env.get("IQ_OPTION_DEMO_EMAIL", "")
-    password = env.get("IQ_OPTION_DEMO_PASSWORD", "")
-    secrets = tuple(value for value in (email.strip(), password.strip()) if value)
+def build_worker(
+    env: dict[str, str], log_stream: TextIO, store_factory=system_store
+) -> Worker:
+    # Environment variables first, then the Windows Credential Manager (keyring).
+    credentials = resolve_credentials(env, store_factory)
+    email, password = credentials.email, credentials.password
+    secrets = credentials.secrets
     log = _json_log(log_stream, secrets)
+    log("iq_credentials_source", credentials.describe())
 
     session = IqSession(
         email=email,
@@ -220,6 +225,10 @@ def build_worker(env: dict[str, str], log_stream: TextIO) -> Worker:
         backoff_max_seconds=float(env.get("IQ_GATEWAY_BACKOFF_MAX_SECONDS", "60")),
         request_timeout_seconds=float(env.get("IQ_GATEWAY_CANDLE_TIMEOUT_SECONDS", "12")),
         logger=log,
+        max_consecutive_failures=int(env.get("IQ_GATEWAY_MAX_CONSECUTIVE_FAILURES", "10")),
+        rate_limit_backoff_seconds=float(env.get("IQ_GATEWAY_RATE_LIMIT_BACKOFF_SECONDS", "300")),
+        practice_recheck_seconds=float(env.get("IQ_GATEWAY_PRACTICE_RECHECK_SECONDS", "300")),
+        credential_source=credentials.source,
     )
     cache = CandleCache(
         session,

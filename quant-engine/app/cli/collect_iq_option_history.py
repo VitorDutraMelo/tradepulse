@@ -20,6 +20,7 @@ from pathlib import Path
 
 from app.backtest.candles import parse_time
 from app.backtest.history_collector import CollectorConfig, HistoryCollector, SessionPageSource
+from app.gateway.credentials import resolve_credentials, system_store
 from app.gateway.redaction import redact
 
 SUPPORTED_SYMBOLS = (
@@ -40,7 +41,11 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description="Read-only IQ Option PRACTICE history collector.")
     result.add_argument("--symbol", choices=SUPPORTED_SYMBOLS, required=True)
     result.add_argument("--timeframe", choices=("1m", "5m", "15m"), required=True)
-    result.add_argument("--mode", choices=("collect", "measure-depth"), default="collect")
+    result.add_argument(
+        "--mode", choices=("collect", "measure-depth", "plan-m5"), default="collect"
+    )
+    result.add_argument("--out-dir", default=None, help="plan-m5: datasets + summary folder")
+    result.add_argument("--depth-max-requests", type=int, default=40)
     result.add_argument(
         "--end", required=True, help="collect candles closing before this instant (ISO, UTC)"
     )
@@ -71,8 +76,71 @@ def _log_to(stream, secrets: tuple[str, ...]):
     return log
 
 
+def session_factory_or_default(session_factory):
+    if session_factory is not None:
+        return session_factory
+
+    from app.gateway.session import IqSession
+    from app.gateway.transport import IqOptionApiTransport
+
+    def default(user: str, secret: str, logger):
+        # One session; PRACTICE is verified after login. The transport exposes no
+        # order method (ALLOWED_LIBRARY_METHODS).
+        return IqSession(
+            email=user,
+            password=secret,
+            transport_factory=lambda u, s: IqOptionApiTransport(u, s),
+            logger=logger,
+        )
+
+    return default
+
+
+def _run_plan(arguments, session, log) -> int:
+    """GBPUSD-OTC M5 plan in this single session (app.backtest.collection_plan)."""
+    from app.backtest.collection_plan import run_m5_plan
+
+    counters = getattr(session, "counters", None)
+
+    def session_counters() -> dict[str, object]:
+        return {
+            "loginAttempts": counters.login_attempts,
+            "loginsSucceeded": counters.logins_succeeded,
+            "candleRequests": counters.candle_requests,
+            "candleRequestFailures": counters.candle_request_failures,
+        }
+
+    try:
+        summary = run_m5_plan(
+            SessionPageSource(session),
+            end=parse_time(arguments.end),
+            work_directory=Path(arguments.work_dir),
+            output_directory=Path(arguments.out_dir),
+            page_size=arguments.page_size,
+            min_interval_seconds=arguments.min_interval,
+            depth_max_requests=arguments.depth_max_requests,
+            collect_max_requests=arguments.max_requests,
+            log=log,
+            session_counters=session_counters if counters is not None else None,
+        )
+    finally:
+        close = getattr(session, "close", None)
+        if callable(close):
+            close()
+
+    result = {
+        "status": summary["status"],
+        "summary": str(Path(arguments.out_dir) / "plan-summary.json"),
+    }
+    sys.stdout.write(json.dumps(result) + "\n")
+    return 0 if summary["status"] == "COMPLETED" else 4
+
+
 def main(
-    argv: Sequence[str] | None = None, env: dict[str, str] | None = None, session_factory=None
+    argv: Sequence[str] | None = None,
+    env: dict[str, str] | None = None,
+    session_factory=None,
+    store_factory=system_store,
 ) -> int:
     arguments = parser().parse_args(argv)
 
@@ -94,6 +162,13 @@ def main(
         )
         return EXIT_BLOCKED
 
+    if arguments.mode == "plan-m5" and (arguments.symbol != "GBPUSD-OTC" or not arguments.out_dir):
+        message = "plan-m5 needs --symbol GBPUSD-OTC and --out-dir"
+        sys.stderr.write(
+            json.dumps({"error": {"code": "PLAN_ARGUMENTS", "message": message}}) + "\n"
+        )
+        return 2
+
     if arguments.mode == "collect" and not arguments.out:
         sys.stderr.write(
             json.dumps({"error": {"code": "OUT_REQUIRED", "message": "--out is required"}}) + "\n"
@@ -101,10 +176,15 @@ def main(
         return 2
 
     environment = dict(os.environ if env is None else env)
-    email = environment.get("IQ_OPTION_DEMO_EMAIL", "")
-    password = environment.get("IQ_OPTION_DEMO_PASSWORD", "")
-    secrets = tuple(value for value in (email.strip(), password.strip()) if value)
-    log = _log_to(sys.stderr, secrets)
+    # Environment variables first, then the Windows Credential Manager (keyring).
+    credentials = resolve_credentials(environment, store_factory)
+    email, password = credentials.email, credentials.password
+    log = _log_to(sys.stderr, credentials.secrets)
+    log("iq_credentials_source", credentials.describe())
+    factory = session_factory_or_default(session_factory)
+
+    if arguments.mode == "plan-m5":
+        return _run_plan(arguments, factory(email, password, log), log)
 
     config = CollectorConfig(
         symbol=arguments.symbol,
@@ -117,19 +197,7 @@ def main(
         max_requests=arguments.max_requests,
     )
 
-    if session_factory is None:
-        from app.gateway.session import IqSession
-        from app.gateway.transport import IqOptionApiTransport
-
-        def session_factory(user: str, secret: str, logger):
-            return IqSession(
-                email=user,
-                password=secret,
-                transport_factory=lambda u, s: IqOptionApiTransport(u, s),
-                logger=logger,
-            )
-
-    session = session_factory(email, password, log)
+    session = factory(email, password, log)
 
     try:
         collector = HistoryCollector(

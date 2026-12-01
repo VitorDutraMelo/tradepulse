@@ -1,6 +1,6 @@
 # Estado do projeto
 
-_Atualizado em 28/11/2026, ao final do bloco A.7._
+_Atualizado em 01/12/2026 (conexão persistente e cofre de credenciais)._
 
 Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes automatizados ·
 **Implementado** = código existe sem teste específico · **Parcial** · **Ausente** · **Bloqueado**.
@@ -9,7 +9,9 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 
 | Funcionalidade | Estado | Observação |
 |---|---|---|
-| Sessão IQ persistente (1 login, PRACTICE verificado, backoff) | **Testado** | Validação real bloqueada (credenciais) |
+| Sessão IQ persistente (1 login, PRACTICE verificado, backoff) | **Testado** | Lock, parada em login recusado/PRACTICE não confirmado, rate limit, limite de reconexões (01/12); validação real pendente no Windows |
+| Credenciais no Gerenciador de Credenciais do Windows | **Testado** | Cofre falso nos testes; uso real pendente no Windows |
+| Diagnóstico da conexão (rota + tela Conexão) | **Testado** | Verificação visual real só no estado "credenciais ausentes" |
 | Fila, deduplicação, limite, cancelamento, timeout com reinício | **Testado** | |
 | Coleta de velas fechadas com relógio do servidor IQ | **Testado** | |
 | Cache de candles por vela | **Testado** | |

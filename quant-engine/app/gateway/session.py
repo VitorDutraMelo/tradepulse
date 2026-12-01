@@ -1,6 +1,7 @@
 """One persistent, PRACTICE-only IQ Option session per worker process."""
 
 import json
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -39,6 +40,36 @@ class PracticeNotConfirmedError(GatewayError):
 
 class BackoffActiveError(GatewayError):
     code = "IQ_OPTION_RECONNECT_BACKOFF"
+
+
+class RateLimitedError(GatewayError):
+    """IQ Option asked us to slow down; the next attempt waits much longer."""
+
+    code = "IQ_OPTION_RATE_LIMITED"
+
+
+class ReconnectLimitReachedError(GatewayError):
+    """Too many consecutive failures: no further automatic attempt."""
+
+    code = "IQ_OPTION_RECONNECT_LIMIT"
+
+
+class SessionHaltedError(GatewayError):
+    """The session stopped for safety and only a backend restart resumes it."""
+
+    code = "IQ_OPTION_SESSION_HALTED"
+
+
+# Login answers that must never be retried automatically (wrong credentials,
+# 2FA, blocked account): retrying would only risk locking the account.
+HALTING_CODES = frozenset(
+    {
+        "IQ_OPTION_AUTH_FAILED",
+        "IQ_OPTION_PRACTICE_NOT_CONFIRMED",
+        "IQ_OPTION_RECONNECT_LIMIT",
+    }
+)
+_RATE_LIMIT_HINTS = ("too many", "rate limit", "ratelimit", "429", "too_many", "slow down")
 
 
 class SourceUnavailableError(GatewayError):
@@ -163,12 +194,19 @@ def _parse_raw_candle(raw: object, interval_seconds: int) -> tuple[Candle, datet
 class IqSession:
     """Reuse one authenticated session, reconnecting with progressive backoff.
 
-    * Exactly one login is attempted at a time (the worker is single-threaded).
-    * After every login the PRACTICE balance is selected and verified; if the
-      library cannot confirm PRACTICE the session is closed and every request
-      fails with ``IQ_OPTION_PRACTICE_NOT_CONFIRMED``.
-    * Failed logins and dropped connections schedule the next attempt with an
-      exponential backoff (``base * 2**(n-1)``, capped).
+    * One session at a time, guarded by a lock: concurrent callers never start
+      a second login.
+    * After every login the PRACTICE balance is selected and verified, and the
+      mode is re-checked while the session is reused. If PRACTICE cannot be
+      confirmed the session is closed and HALTED: no data is read and no new
+      login is attempted until the backend restarts.
+    * Rejected credentials (or 2FA, blocked account) HALT as well: they are
+      never retried automatically.
+    * Network failures and dropped connections reconnect with an exponential
+      backoff (``base * 2**(n-1)``, capped); a rate-limit answer waits at least
+      ``rate_limit_backoff_seconds``. After ``max_consecutive_failures`` failures
+      without a successful candle request the session HALTS
+      (``IQ_OPTION_RECONNECT_LIMIT``).
     """
 
     def __init__(
@@ -182,6 +220,10 @@ class IqSession:
         backoff_max_seconds: float = 60.0,
         request_timeout_seconds: float = 12.0,
         logger: Callable[[str, dict[str, object]], None] | None = None,
+        max_consecutive_failures: int = 10,
+        rate_limit_backoff_seconds: float = 300.0,
+        practice_recheck_seconds: float = 300.0,
+        credential_source: str | None = None,
     ) -> None:
         self._email = email.strip()
         self._password = password.strip()
@@ -192,6 +234,16 @@ class IqSession:
         self._backoff_max = backoff_max_seconds
         self._request_timeout = request_timeout_seconds
         self._log = logger or (lambda event, data: None)
+        self._max_failures = max(1, int(max_consecutive_failures))
+        self._rate_limit_backoff = rate_limit_backoff_seconds
+        self._practice_recheck = practice_recheck_seconds
+        self._credential_source = credential_source
+        self._lock = threading.RLock()
+        self._halt_code: str | None = None
+        self._last_success_at: datetime | None = None
+        self._last_practice_check_monotonic = 0.0
+        self._last_practice_check_at: datetime | None = None
+        self._ever_connected = False
 
         self._transport: IqTransport | None = None
         self._state = "DISCONNECTED"
@@ -220,6 +272,12 @@ class IqSession:
             "connectedSince": to_iso(self._connected_since),
             "nextReconnectAt": to_iso(self._next_attempt_at),
             "consecutiveFailures": self._consecutive_failures,
+            "maxConsecutiveFailures": self._max_failures,
+            "halted": self._halt_code is not None,
+            "haltCode": self._halt_code,
+            "lastSuccessfulRequestAt": to_iso(self._last_success_at),
+            "lastPracticeCheckAt": to_iso(self._last_practice_check_at),
+            "credentialSource": self._credential_source,
             "lastErrorCode": self._last_error_code,
             "lastErrorAt": to_iso(self._last_error_at),
             "serverClockOffsetMs": (
@@ -257,8 +315,16 @@ class IqSession:
     # ------------------------------------------------------------ connection
 
     def ensure_connected(self) -> None:
+        with self._lock:
+            self._ensure_connected()
+
+    def _ensure_connected(self) -> None:
+        if self._halt_code is not None:
+            raise self._halted_error()
+
         if self._state == "CONNECTED" and self._transport is not None:
             if self._transport.is_connected():
+                self._recheck_practice()
                 return
 
             self._log("iq_session_dropped", {})
@@ -274,13 +340,70 @@ class IqSession:
             )
 
         if self._monotonic() < self._next_attempt_monotonic:
-            self._state = "BACKOFF"
+            if self._state != "RATE_LIMITED":
+                self._state = "BACKOFF"
             raise BackoffActiveError(
                 "IQ Option reconnection is waiting for its backoff interval",
                 retry_at=self._next_attempt_at,
             )
 
         self._login()
+
+    def _halted_error(self) -> GatewayError:
+        message = "the IQ Option session stopped for safety; restart the backend to retry"
+
+        if self._halt_code == PracticeNotConfirmedError.code:
+            return PracticeNotConfirmedError(
+                "the IQ Option PRACTICE balance could not be confirmed; "
+                "the session was closed and no data will be read"
+            )
+        if self._halt_code == AuthenticationFailedError.code:
+            return AuthenticationFailedError(
+                "IQ Option PRACTICE authentication failed; it is not retried "
+                "automatically (check the stored credentials and restart the backend)"
+            )
+        if self._halt_code == ReconnectLimitReachedError.code:
+            return ReconnectLimitReachedError(message)
+
+        return SessionHaltedError(message)
+
+    def _halt(self, code: str, state: str) -> None:
+        self._halt_code = code
+        self._state = state
+        self._next_attempt_monotonic = float("inf")
+        self._next_attempt_at = None
+        self._set_error(code)
+        self._log("iq_session_halted", {"code": code})
+
+    def _recheck_practice(self) -> None:
+        """Re-confirm PRACTICE while the session is reused (local profile read)."""
+
+        if self._monotonic() - self._last_practice_check_monotonic < self._practice_recheck:
+            return
+
+        assert self._transport is not None
+
+        try:
+            mode = self._transport.balance_mode()
+        except TransportFatalError:
+            self._drop_transport()
+            self._halt(PracticeNotConfirmedError.code, "PRACTICE_NOT_CONFIRMED")
+            raise
+        except Exception as error:  # noqa: BLE001
+            mode = None
+            self._log("iq_practice_check_error", {"error": self._safe(error)})
+
+        if mode != "PRACTICE":
+            self.counters.practice_checks_failed += 1
+            self._drop_transport()
+            self._halt(PracticeNotConfirmedError.code, "PRACTICE_NOT_CONFIRMED")
+            raise self._halted_error()
+
+        self._mark_practice_checked()
+
+    def _mark_practice_checked(self) -> None:
+        self._last_practice_check_monotonic = self._monotonic()
+        self._last_practice_check_at = self._clock()
 
     def _login(self) -> None:
         self._state = "CONNECTING"
@@ -302,11 +425,33 @@ class IqSession:
 
         if not connected:
             transport.close()
-            self._register_failure(AuthenticationFailedError.code)
+            kind = self._classify_rejection(reason)
+
+            if kind == "RATE_LIMITED":
+                self._register_failure(RateLimitedError.code, minimum=self._rate_limit_backoff)
+                if self._halt_code is None:
+                    self._state = "RATE_LIMITED"
+                raise RateLimitedError(
+                    "IQ Option asked to slow down; the next attempt waits",
+                    retry_at=self._next_attempt_at,
+                )
+
+            if kind == "NETWORK":
+                self._register_failure(SourceUnavailableError.code)
+                raise SourceUnavailableError(
+                    "could not connect to IQ Option"
+                    + (f": {self._safe(self._reason_text(reason))}" if reason else ""),
+                    retry_at=self._next_attempt_at,
+                )
+
+            self.counters.login_failures += 1
+            self._consecutive_failures += 1
+            self._halt(AuthenticationFailedError.code, "AUTH_FAILED")
+            self._log("iq_login_failed", {"code": AuthenticationFailedError.code, "retry": False})
             raise AuthenticationFailedError(
                 "IQ Option PRACTICE authentication failed"
-                + (f": {self._safe(self._reason_text(reason))}" if reason else ""),
-                retry_at=self._next_attempt_at,
+                + (f": {self._safe(self._reason_text(reason))}" if reason else "")
+                + "; it is not retried automatically"
             )
 
         try:
@@ -323,17 +468,16 @@ class IqSession:
         if mode != "PRACTICE":
             transport.close()
             self.counters.practice_checks_failed += 1
-            self._register_failure(PracticeNotConfirmedError.code)
-            self._state = "PRACTICE_NOT_CONFIRMED"
-            raise PracticeNotConfirmedError(
-                "the IQ Option PRACTICE balance could not be confirmed; "
-                "the session was closed and no data will be read",
-                retry_at=self._next_attempt_at,
-            )
+            self.counters.login_failures += 1
+            self._halt(PracticeNotConfirmedError.code, "PRACTICE_NOT_CONFIRMED")
+            raise self._halted_error()
 
         self._transport = transport
         self._state = "CONNECTED"
-        self._consecutive_failures = 0
+        self._ever_connected = True
+        self._mark_practice_checked()
+        # The failure count is reset by a successful candle request, not by the
+        # login alone, so a login -> drop -> login loop still backs off.
         self._next_attempt_monotonic = 0.0
         self._next_attempt_at = None
         self._connected_since = self._clock()
@@ -344,12 +488,23 @@ class IqSession:
             {"accountMode": "PRACTICE", "logins": self.counters.logins_succeeded},
         )
 
-    def _register_failure(self, code: str) -> None:
-        self.counters.login_failures += 1
+    def _register_failure(self, code: str, minimum: float = 0.0, login: bool = True) -> None:
+        if login:
+            self.counters.login_failures += 1
         self._consecutive_failures += 1
-        delay = min(
-            self._backoff_base * (2 ** (self._consecutive_failures - 1)),
-            self._backoff_max,
+
+        if self._consecutive_failures >= self._max_failures:
+            self._drop_transport()
+            self._halt(ReconnectLimitReachedError.code, "RECONNECT_LIMIT_REACHED")
+            self._log("iq_login_failed", {"code": code, "retry": False})
+            return
+
+        delay = max(
+            minimum,
+            min(
+                self._backoff_base * (2 ** (self._consecutive_failures - 1)),
+                self._backoff_max,
+            ),
         )
         self._next_attempt_monotonic = self._monotonic() + delay
         self._next_attempt_at = datetime.fromtimestamp(
@@ -383,12 +538,14 @@ class IqSession:
     def close(self) -> None:
         """Close the websocket. Safe to call more than once."""
 
-        if self._transport is None and self._state == "DISCONNECTED":
-            return
+        with self._lock:
+            if self._transport is None and self._state in {"DISCONNECTED"}:
+                return
 
-        self._drop_transport()
-        self._state = "DISCONNECTED"
-        self._log("iq_session_closed", {})
+            self._drop_transport()
+            if self._halt_code is None:
+                self._state = "DISCONNECTED"
+            self._log("iq_session_closed", {})
 
     # ---------------------------------------------------------------- candles
 
@@ -406,12 +563,18 @@ class IqSession:
         backwards); live analysis never passes it. Only closed candles are
         returned either way.
         """
+        with self._lock:
+            return self._fetch_candles(symbol, timeframe, count, end_time)
+
+    def _fetch_candles(
+        self, symbol: str, timeframe: str, count: int, end_time: datetime | None
+    ) -> FetchResult:
         interval = timeframe_seconds(timeframe)
 
         if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 1000:
             raise ValueError("count must be an integer between 1 and 1000")
 
-        self.ensure_connected()
+        self._ensure_connected()
         assert self._transport is not None
 
         requested_at = self._clock()
@@ -463,6 +626,8 @@ class IqSession:
                 )
 
         closed.sort(key=lambda item: item[0].timestamp)
+        self._consecutive_failures = 0
+        self._last_success_at = received_at
 
         return FetchResult(
             symbol=symbol,
@@ -479,18 +644,57 @@ class IqSession:
         )
 
     def _on_transport_failure(self, code: str) -> None:
-        """Drop the broken session; the next request reconnects immediately."""
+        """Drop the broken session.
 
-        self._set_error(code)
+        The first failure after a successful request reconnects at once; repeated
+        failures back off like failed logins and count towards the limit.
+        """
+
         self.counters.reconnects += 1
         self._drop_transport()
         self._state = "DISCONNECTED"
         self._log("iq_session_failed", {"code": code})
 
+        if self._consecutive_failures == 0:
+            self._consecutive_failures = 1
+            self._set_error(code)
+            return
+
+        self._register_failure(code, login=False)
+
+        if self._halt_code is None:
+            self._state = "BACKOFF"
+
     # ---------------------------------------------------------------- helpers
 
     def _safe(self, value: object) -> str:
         return redact(value, secrets=(self._email, self._password))
+
+    @staticmethod
+    def _classify_rejection(reason: object) -> str:
+        """AUTH (never retried), RATE_LIMITED or NETWORK (retried with backoff).
+
+        The library returns the HTTP login answer (JSON) for rejected logins and
+        a plain error text when the websocket itself failed.
+        """
+
+        text = reason if isinstance(reason, str) else ""
+        lowered = text.lower()
+
+        if any(hint in lowered for hint in _RATE_LIMIT_HINTS):
+            return "RATE_LIMITED"
+
+        try:
+            payload = json.loads(text) if text else None
+        except json.JSONDecodeError:
+            payload = None
+
+        # A JSON body is the login endpoint's answer (wrong credentials, 2FA,
+        # blocked account): never retried. Plain text is a websocket failure.
+        if isinstance(payload, dict):
+            return "AUTH"
+
+        return "NETWORK"
 
     @staticmethod
     def _reason_text(reason: object) -> str:

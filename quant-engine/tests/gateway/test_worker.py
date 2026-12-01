@@ -96,15 +96,15 @@ def test_m5_engine_with_m15_uses_one_login_and_no_duplicate_m5_fetch(tmp_path, m
 
 def test_errors_are_structured_and_redacted(tmp_path, monkeypatch) -> None:
     clock = FakeClock(utc(2026, 11, 26, 12, 3, 2))
-    worker, _ = build_worker(clock, tmp_path, monkeypatch,
-                             connect_result=(False, "rejected owner@example.com pw-123456"))
+    reason = '{"message":"rejected owner@example.com pw-123456"}'
+    worker, _ = build_worker(clock, tmp_path, monkeypatch, connect_result=(False, reason))
 
     response = worker.handle({"id": "x", "cmd": "candles",
                               "args": {"symbol": "EURUSD-OTC", "limit": 10}})
 
     assert response["ok"] is False
     assert response["error"]["code"] == "IQ_OPTION_AUTH_FAILED"
-    assert "retryAt" in response["error"]
+    assert "retryAt" not in response["error"]  # rejected credentials are never retried
     serialized = json.dumps(response)
     assert "owner@example.com" not in serialized
     assert "pw-123456" not in serialized

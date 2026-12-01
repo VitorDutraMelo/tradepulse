@@ -15,7 +15,8 @@ Leia antes de qualquer alteração. Contexto completo de continuidade em [docs/H
 - Nunca apresentar sinal atrasado como publicado antes; nunca manipular resultados; nunca garantir lucro.
 - WAIT quando as condições não forem satisfeitas.
 - Diferenciar sempre: implementado · testado · validado real · validado estatisticamente.
-- Credenciais só em variáveis de ambiente do terminal do backend. Nunca pedir senha no chat, nunca versionar credenciais.
+- Credenciais só no Gerenciador de Credenciais do Windows (`python -m app.cli.manage_iq_option_credentials set`) ou em variáveis de ambiente do terminal do backend. Nunca pedir senha no chat, nunca versionar credenciais, nunca expô-las em logs, API ou frontend.
+- `change_balance("PRACTICE")` é permitido apenas com o valor fixo, para selecionar e confirmar PRACTICE. Login recusado e PRACTICE não confirmado param a sessão (sem nova tentativa automática).
 
 ## Git
 

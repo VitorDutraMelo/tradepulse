@@ -530,3 +530,85 @@ export function sampleWarning(evaluated: number): string | null {
   if (evaluated < 300) return `Amostra pequena (${evaluated} avaliados): apenas descritivo.`;
   return null;
 }
+
+// --------------------------------------------------- connection diagnostics
+
+export type DiagnosticKind =
+  | "BROWSER_OFFLINE"
+  | "BACKEND_UNREACHABLE"
+  | "NOT_STARTED"
+  | "DISCONNECTED"
+  | "CONNECTING"
+  | "CONNECTED_PRACTICE"
+  | "RECONNECTING"
+  | "AUTH_FAILED"
+  | "RATE_LIMITED"
+  | "TIMEOUT"
+  | "CREDENTIALS_MISSING"
+  | "PRACTICE_NOT_CONFIRMED"
+  | "RECONNECT_LIMIT"
+  | "HALTED"
+  | "UNKNOWN";
+
+export type Diagnostic = {
+  kind: DiagnosticKind;
+  tone: Tone;
+  label: string;
+  detail: string;
+  /** What the owner can do; null when nothing is needed. */
+  action: string | null;
+};
+
+const RESTART = "Reinicie o backend depois de corrigir a causa: a sessão não tenta de novo sozinha.";
+
+const DIAGNOSTICS: Record<DiagnosticKind, Omit<Diagnostic, "kind">> = {
+  BROWSER_OFFLINE: { tone: "error", label: "Navegador sem internet", detail: "O painel não consegue falar com o backend local.", action: null },
+  BACKEND_UNREACHABLE: { tone: "error", label: "Backend indisponível", detail: "O backend local não respondeu.", action: "Confira se o backend está rodando (npm run dev em backend/)." },
+  NOT_STARTED: { tone: "info", label: "Sessão ainda não iniciada", detail: "O backend conecta à IQ Option PRACTICE na primeira análise pedida pelo painel.", action: "Abra o Painel de análises para iniciar a sessão." },
+  DISCONNECTED: { tone: "warn", label: "Desconectado", detail: "Não há sessão ativa no momento. A próxima análise reconecta.", action: null },
+  CONNECTING: { tone: "info", label: "Conectando", detail: "Login e confirmação do modo PRACTICE em andamento.", action: null },
+  CONNECTED_PRACTICE: { tone: "ok", label: "Conectado · PRACTICE", detail: "Sessão ativa e modo PRACTICE confirmado. A sessão é reutilizada.", action: null },
+  RECONNECTING: { tone: "warn", label: "Reconectando", detail: "A conexão caiu. A próxima tentativa respeita o intervalo progressivo.", action: null },
+  AUTH_FAILED: { tone: "error", label: "Erro de autenticação", detail: "A IQ Option recusou o login. Ele não é repetido automaticamente, para não bloquear a conta.", action: `Confira as credenciais no Gerenciador de Credenciais do Windows. ${RESTART}` },
+  RATE_LIMITED: { tone: "warn", label: "Limite de requisições", detail: "A IQ Option pediu para reduzir o ritmo. A próxima tentativa espera mais.", action: null },
+  TIMEOUT: { tone: "warn", label: "Tempo esgotado", detail: "A IQ Option não respondeu a tempo. A sessão foi substituída com intervalo controlado.", action: null },
+  CREDENTIALS_MISSING: { tone: "error", label: "Credenciais ausentes", detail: "Nenhuma credencial PRACTICE no terminal do backend nem no Gerenciador de Credenciais do Windows.", action: "Salve uma vez: python -m app.cli.manage_iq_option_credentials set (em quant-engine/) e reinicie o backend." },
+  PRACTICE_NOT_CONFIRMED: { tone: "error", label: "PRACTICE não confirmado", detail: "O modo PRACTICE não foi confirmado. A sessão foi encerrada e nenhum dado é lido.", action: RESTART },
+  RECONNECT_LIMIT: { tone: "error", label: "Limite de reconexões atingido", detail: "Falhas seguidas demais. As tentativas automáticas pararam.", action: RESTART },
+  HALTED: { tone: "error", label: "Gateway parado por segurança", detail: "O processo da IQ Option foi reiniciado vezes demais sem sucesso e parou.", action: RESTART },
+  UNKNOWN: { tone: "info", label: "Estado desconhecido", detail: "Ainda não há resposta do backend.", action: null },
+};
+
+/** Pure mapping of the backend connection view to what the panel shows. */
+export function connectionDiagnostic(
+  view: { state: string } | null,
+  errorCode: string | null,
+  online: boolean,
+): Diagnostic {
+  let kind: DiagnosticKind;
+
+  if (!online) kind = "BROWSER_OFFLINE";
+  else if (errorCode === "BACKEND_UNREACHABLE") kind = "BACKEND_UNREACHABLE";
+  else if (view === null) kind = "UNKNOWN";
+  else kind = view.state in DIAGNOSTICS ? (view.state as DiagnosticKind) : "UNKNOWN";
+
+  return { kind, ...DIAGNOSTICS[kind] };
+}
+
+export const CREDENTIAL_SOURCE_LABEL: Record<string, string> = {
+  credential_store: "Gerenciador de Credenciais do Windows",
+  environment: "Variáveis do terminal do backend",
+  missing: "Nenhuma",
+};
+
+/** "há 12 s" / "há 3 min"; "—" when absent or in the future by more than 5 s. */
+export function ago(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return "—";
+  const ms = nowMs - Date.parse(iso);
+  if (!Number.isFinite(ms) || ms < -5000) return "—";
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `há ${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `há ${minutes} min`;
+  return `há ${Math.round(minutes / 60)} h`;
+}

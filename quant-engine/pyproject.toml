@@ -10,6 +10,8 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
   "iqoptionapi @ git+https://github.com/iqoptionapi/iqoptionapi.git@8a903cc094a74af1ed935a56a2d6b5a9ed3319d7",
+  # Windows Credential Manager (app.gateway.credentials). Optional elsewhere.
+  "keyring>=25.6; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

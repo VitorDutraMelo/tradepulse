@@ -5,6 +5,7 @@ import {
   History,
   LayoutDashboard,
   Pause,
+  PlugZap,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 
 import { timeUTC } from './api';
+import ConnectionView from './components/ConnectionView';
 import HistoryView from './components/HistoryView';
 import MarketPanel, { ASSETS, type Slot } from './components/MarketPanel';
 import MetricsView from './components/MetricsView';
@@ -40,12 +42,13 @@ const initial = (symbol: string): Slot => ({
   updated: null,
 });
 
-type Section = 'dashboard' | 'history' | 'metrics';
+type Section = 'dashboard' | 'history' | 'metrics' | 'connection';
 
 const NAV: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
   { id: 'history', label: 'Histórico', icon: History },
   { id: 'metrics', label: 'Desempenho', icon: BarChart3 },
+  { id: 'connection', label: 'Conexão', icon: PlugZap },
 ];
 
 function useOnline(): boolean {
@@ -290,6 +293,7 @@ export default function App() {
 
           {section === 'history' && <HistoryView online={online} />}
           {section === 'metrics' && <MetricsView online={online} />}
+          {section === 'connection' && <ConnectionView online={online} />}
 
           {section === 'dashboard' && (
           <>

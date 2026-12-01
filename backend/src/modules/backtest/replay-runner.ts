@@ -64,6 +64,7 @@ export function runReplay(
     const env: NodeJS.ProcessEnv = { ...process.env, PYTHONUNBUFFERED: "1" };
     delete env.IQ_OPTION_DEMO_EMAIL;
     delete env.IQ_OPTION_DEMO_PASSWORD;
+    env.IQ_OPTION_CREDENTIAL_STORE = "off"; // never read the Windows Credential Manager
     const child = spawn(options.pythonExecutable, ["-m", "app.backtest.replay_cli"], { cwd: options.workingDirectory, env });
     let stdout = "";
     let stderr = "";

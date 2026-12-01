@@ -178,14 +178,18 @@ Conferir que `quant-engine` passa nos testes (`pytest`) antes da sessão real.
 
 ### Execução
 
-1. **Terminal 1 — backend** (credenciais só aqui):
+1. **Terminal 1 — backend.** Credenciais salvas uma vez no Gerenciador de Credenciais do Windows
+   (`manage_iq_option_credentials set`, ver README); nada é digitado aqui:
 
    ```powershell
    cd backend
-   $env:IQ_OPTION_DEMO_EMAIL = "seu-email"
-   $env:IQ_OPTION_DEMO_PASSWORD = "sua-senha"
    npm run dev
    ```
+
+   Na tela **Conexão**: após a primeira análise deve aparecer "Conectado · PRACTICE", origem "Gerenciador de
+   Credenciais do Windows", logins 1 · 1 · 0 e a última leitura de candles se atualizando. Teste de reconexão
+   controlada: desligar a rede por ~1 min e religar; o estado passa por "Reconectando"/"Tempo esgotado" e volta a
+   "Conectado · PRACTICE" sem rajada de logins (contador de logins cresce pouco, respeitando o intervalo).
 
 2. **Terminal 2 — frontend:** `cd frontend; npm run dev` e abrir `http://127.0.0.1:5173`.
    Escolher **2 painéis**: `EURUSD-OTC · M1` e `GBPUSD-OTC · M5 (experimental)`.

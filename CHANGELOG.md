@@ -2,6 +2,31 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [Conexão persistente + A.8.3 preparado] — 2026-12-01
+
+### Adicionado
+- Credenciais no Gerenciador de Credenciais do Windows (`keyring`, fixado em `WinVaultKeyring`; cofres em texto puro
+  recusados) e comando `python -m app.cli.manage_iq_option_credentials set|status|delete` (sem eco, sem conexão).
+  Ordem: variáveis do terminal → cofre. `IQ_OPTION_CREDENTIAL_STORE=off` desliga (replay e testes sempre desligam).
+- `GET /api/v1/iq-option/demo/connection`: diagnóstico somente leitura a partir do estado em cache (sem login).
+- Tela **Conexão** no frontend: desconectado, conectando, conectado PRACTICE, reconectando, erro de autenticação,
+  limite de requisições, tempo esgotado, credenciais ausentes, PRACTICE não confirmado, limite de reconexões, parado;
+  última leitura, origem das credenciais, contadores.
+- A.8.3 preparado (não executado): plano `--mode plan-m5` (uma sessão, profundidade primeiro, para no primeiro erro)
+  e `npm run backtest:real-m5`.
+
+### Alterado
+- Sessão: lock de concorrência; login recusado e PRACTICE não confirmado **param** sem nova tentativa; `RATE_LIMITED`
+  com espera mínima de 300 s; limite de 10 falhas seguidas; quedas repetidas entram no backoff; PRACTICE reconfirmado
+  a cada 5 min durante a reutilização. Snapshot com `halted`, `haltCode`, `lastSuccessfulRequestAt`,
+  `lastPracticeCheckAt`, `credentialSource`.
+- Worker Node: o orçamento de reinícios só zera após uma resposta bem-sucedida; para (`HALTED`) após 5 reinícios
+  seguidos ou se a sessão parou por segurança.
+- Coletor histórico: erros fatais da sessão param na hora (`iq-history-collector@2`).
+
+### Inalterado
+- M1, M5, M15, estratégias, painel de análises e histórico.
+
 ## [Blocos A.8.1 + A.8.2] — 2026-12-01 — não publicado (aguardando autorização)
 
 ### Adicionado

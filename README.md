@@ -56,14 +56,25 @@ py -3.14 -m venv .venv
 cd ..
 ```
 
-Credenciais PRACTICE **somente no terminal do backend** (nunca no frontend, no Git ou em capturas):
+Credenciais PRACTICE: salve **uma única vez** no Gerenciador de Credenciais do Windows (a digitação não aparece na
+tela; o comando não conecta à IQ Option):
+
+```powershell
+cd quant-engine
+.\.venv\Scripts\python.exe -m app.cli.manage_iq_option_credentials set
+.\.venv\Scripts\python.exe -m app.cli.manage_iq_option_credentials status
+cd ..
+```
+
+Para remover: `manage_iq_option_credentials delete`. Variáveis `IQ_OPTION_DEMO_EMAIL`/`IQ_OPTION_DEMO_PASSWORD` no
+terminal do backend continuam aceitas e têm prioridade. Depois:
 
 ```powershell
 cd backend
-$env:IQ_OPTION_DEMO_EMAIL = "seu-email"
-$env:IQ_OPTION_DEMO_PASSWORD = "sua-senha"
 npm run dev
 ```
+
+A tela **Conexão** mostra o estado da sessão (nunca as credenciais).
 
 Em outro terminal:
 

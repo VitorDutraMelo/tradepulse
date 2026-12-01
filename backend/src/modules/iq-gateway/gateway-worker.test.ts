@@ -80,7 +80,10 @@ const ok = (result: unknown = { fine: true }) => ({
   meta: { session: { state: "CONNECTED", accountMode: "PRACTICE" } },
 });
 
-function setup(handler: Handler = () => ok(), options: { maxQueue?: number; timeoutMs?: number } = {}) {
+function setup(
+  handler: Handler = () => ok(),
+  options: { maxQueue?: number; timeoutMs?: number; maxConsecutiveRestarts?: number } = {},
+) {
   const processes: FakeWorkerProcess[] = [];
   const logs: Array<{ level: LogLevel; event: string; data?: Record<string, unknown> }> = [];
   const worker = new GatewayWorker({
@@ -92,6 +95,7 @@ function setup(handler: Handler = () => ok(), options: { maxQueue?: number; time
     maxQueue: options.maxQueue ?? 4,
     requestTimeoutMs: options.timeoutMs ?? 1000,
     restartBackoffMaxMs: 4000,
+    maxConsecutiveRestarts: options.maxConsecutiveRestarts,
     logger: (level, event, data) => logs.push({ level, event, data }),
   });
 
@@ -275,5 +279,63 @@ describe("GatewayWorker", () => {
 
     expect(processes[0].written.at(-1)?.cmd).toBe("shutdown");
     await expect(worker.request("candles", {})).rejects.toMatchObject({ code: "GATEWAY_STOPPED" });
+  });
+
+  it("halts after too many restarts without a successful answer (no endless logins)", async () => {
+    const { worker, processes } = setup(() => "hang", { timeoutMs: 100, maxConsecutiveRestarts: 2 });
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const request = worker.request("candles", { attempt });
+      request.catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+
+    expect(processes).toHaveLength(3); // first start + 2 restarts, then halted
+    expect(worker.status()).toMatchObject({ workerState: "HALTED", haltReason: "GATEWAY_RESTART_LIMIT" });
+    await expect(worker.request("candles", {})).rejects.toMatchObject({ code: "GATEWAY_HALTED" });
+    expect(processes).toHaveLength(3);
+  });
+
+  it("a successful answer resets the restart budget", async () => {
+    let hang = true;
+    const { worker, processes } = setup(() => (hang ? "hang" : ok()), {
+      timeoutMs: 100,
+      maxConsecutiveRestarts: 1,
+    });
+
+    const first = worker.request("candles", { n: 1 });
+    first.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(5_000);
+    hang = false;
+    const good = worker.request("candles", { n: 2 });
+    await vi.advanceTimersByTimeAsync(20);
+    await expect(good).resolves.toBeDefined();
+
+    hang = true;
+    const again = worker.request("candles", { n: 3 });
+    again.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(worker.status().workerState).not.toBe("HALTED");
+    expect(processes).toHaveLength(2);
+  });
+
+  it("never restarts a worker whose session halted for safety", async () => {
+    const { worker, processes } = setup(() => ({
+      ok: false,
+      error: { code: "IQ_OPTION_AUTH_FAILED", message: "rejected" },
+      meta: { session: { state: "AUTH_FAILED", halted: true, haltCode: "IQ_OPTION_AUTH_FAILED" } },
+    }) as never);
+
+    const failure = worker.request("candles", {}).catch((reason) => reason);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await failure).toMatchObject({ code: "IQ_OPTION_AUTH_FAILED" });
+
+    processes[0].exit(1); // the worker dies for an unrelated reason
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await expect(worker.request("candles", {})).rejects.toMatchObject({ code: "GATEWAY_HALTED" });
+    expect(processes).toHaveLength(1);
+    expect(worker.status()).toMatchObject({ workerState: "HALTED", haltReason: "IQ_OPTION_AUTH_FAILED" });
+    expect(worker.status().sessionObservedAt).not.toBeNull();
   });
 });

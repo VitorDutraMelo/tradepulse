@@ -7,6 +7,8 @@ from app.gateway.session import (
     CredentialsMissingError,
     IqSession,
     PracticeNotConfirmedError,
+    RateLimitedError,
+    ReconnectLimitReachedError,
     SourceTimeoutError,
     SourceUnavailableError,
 )
@@ -88,11 +90,11 @@ def test_missing_credentials_never_attempt_a_login() -> None:
     assert session.counters.login_attempts == 0
 
 
-def test_failed_logins_use_progressive_backoff_without_hammering() -> None:
+def test_failed_network_logins_use_progressive_backoff_without_hammering() -> None:
     clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
-    session, created = build_session(clock, connect_result=(False, '{"message":"bad"}'))
+    session, created = build_session(clock, connect_result=(False, "Websocket connection closed."))
 
-    with pytest.raises(AuthenticationFailedError):
+    with pytest.raises(SourceUnavailableError):
         session.ensure_connected()
 
     # Inside the 1 s backoff: no new login is attempted.
@@ -102,7 +104,7 @@ def test_failed_logins_use_progressive_backoff_without_hammering() -> None:
     assert len(created) == 1
 
     clock.advance(1.01)
-    with pytest.raises(AuthenticationFailedError):
+    with pytest.raises(SourceUnavailableError):
         session.ensure_connected()
 
     clock.advance(1.5)  # second backoff is 2 s
@@ -110,12 +112,182 @@ def test_failed_logins_use_progressive_backoff_without_hammering() -> None:
         session.ensure_connected()
 
     clock.advance(0.6)
-    with pytest.raises(AuthenticationFailedError):
+    with pytest.raises(SourceUnavailableError):
         session.ensure_connected()
 
     assert len(created) == 3
     assert session.counters.login_failures == 3
     assert session.snapshot()["consecutiveFailures"] == 3
+
+
+def test_rejected_credentials_halt_without_any_retry() -> None:
+    clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
+    reason = '{"code":"invalid_credentials","message":"wrong"}'
+    session, created = build_session(clock, connect_result=(False, reason))
+
+    with pytest.raises(AuthenticationFailedError):
+        session.ensure_connected()
+
+    for _ in range(5):
+        clock.advance(3600)
+        with pytest.raises(AuthenticationFailedError):
+            session.fetch_candles("EURUSD-OTC", "1m", 5)
+
+    assert len(created) == 1  # one login, never retried
+    snapshot = session.snapshot()
+    assert snapshot["state"] == "AUTH_FAILED"
+    assert snapshot["halted"] is True and snapshot["haltCode"] == "IQ_OPTION_AUTH_FAILED"
+    assert snapshot["nextReconnectAt"] is None
+
+
+def test_rate_limit_waits_the_long_backoff() -> None:
+    clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
+    session, created = build_session(clock, connect_result=(False, "429 Too Many Requests"))
+
+    with pytest.raises(RateLimitedError):
+        session.ensure_connected()
+
+    assert session.state == "RATE_LIMITED"
+    clock.advance(299)
+    with pytest.raises(BackoffActiveError):
+        session.ensure_connected()
+    assert session.state == "RATE_LIMITED"
+    assert len(created) == 1
+
+    created_before = len(created)
+    clock.advance(2)
+    with pytest.raises(RateLimitedError):
+        session.ensure_connected()
+    assert len(created) == created_before + 1
+
+
+def test_reconnect_limit_halts_after_consecutive_failures() -> None:
+    clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
+    created: list[FakeTransport] = []
+
+    def factory(email, password):
+        transport = FakeTransport(clock, connect_result=(False, "network down"))
+        created.append(transport)
+        return transport
+
+    session = IqSession(
+        email="owner@example.com",
+        password="s3cret-pass",
+        transport_factory=factory,
+        clock=clock.now,
+        monotonic=clock.monotonic,
+        backoff_base_seconds=1,
+        backoff_max_seconds=8,
+        max_consecutive_failures=4,
+    )
+
+    for _ in range(20):
+        try:
+            session.ensure_connected()
+        except (SourceUnavailableError, BackoffActiveError, ReconnectLimitReachedError):
+            pass
+        clock.advance(10)
+
+    assert len(created) == 4
+    assert session.state == "RECONNECT_LIMIT_REACHED"
+    assert session.snapshot()["haltCode"] == "IQ_OPTION_RECONNECT_LIMIT"
+    with pytest.raises(ReconnectLimitReachedError):
+        session.ensure_connected()
+
+
+def test_repeated_drops_after_login_back_off_instead_of_looping() -> None:
+    clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
+    session, created = build_session(clock)
+
+    session.fetch_candles("EURUSD-OTC", "1m", 5)  # healthy
+
+    created[0].fail_next = TimeoutError("no answer")
+    with pytest.raises(SourceTimeoutError):
+        session.fetch_candles("EURUSD-OTC", "1m", 5)
+    assert session.state == "DISCONNECTED"  # first failure: reconnect at once
+
+    session.ensure_connected()
+    created[1].fail_next = TimeoutError("no answer")
+    with pytest.raises(SourceTimeoutError):
+        session.fetch_candles("EURUSD-OTC", "1m", 5)
+
+    assert session.state == "BACKOFF"  # second in a row: wait
+    with pytest.raises(BackoffActiveError):
+        session.fetch_candles("EURUSD-OTC", "1m", 5)
+    assert len(created) == 2
+
+    clock.advance(3)
+    session.fetch_candles("EURUSD-OTC", "1m", 5)
+    assert session.snapshot()["consecutiveFailures"] == 0
+    assert session.snapshot()["lastSuccessfulRequestAt"] is not None
+
+
+def test_practice_is_rechecked_while_reused_and_halts_if_lost() -> None:
+    clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
+    session, created = build_session(clock)
+    session.fetch_candles("EURUSD-OTC", "1m", 5)
+    checks = created[0].calls.count("balance_mode")
+
+    clock.advance(10)
+    session.fetch_candles("EURUSD-OTC", "1m", 5)
+    assert created[0].calls.count("balance_mode") == checks  # not every request
+
+    clock.advance(301)
+    created[0].mode = "REAL"
+    with pytest.raises(PracticeNotConfirmedError):
+        session.fetch_candles("EURUSD-OTC", "1m", 5)
+
+    assert created[0].closed is True
+    assert session.state == "PRACTICE_NOT_CONFIRMED"
+    assert created[0].calls.count("request_candles") == 2
+    clock.advance(3600)
+    with pytest.raises(PracticeNotConfirmedError):
+        session.fetch_candles("EURUSD-OTC", "1m", 5)
+    assert len(created) == 1  # halted: no new login
+
+
+def test_not_practice_at_login_halts_without_retry() -> None:
+    clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
+    session, created = build_session(clock, mode="REAL")
+    for _ in range(3):
+        with pytest.raises(PracticeNotConfirmedError):
+            session.ensure_connected()
+        clock.advance(600)
+    assert len(created) == 1 and session.snapshot()["halted"] is True
+
+
+def test_concurrent_callers_share_one_login() -> None:
+    import threading
+
+    clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
+    created: list[FakeTransport] = []
+    gate = threading.Event()
+
+    class SlowTransport(FakeTransport):
+        def connect(self):
+            gate.wait(1)
+            return super().connect()
+
+    def factory(email, password):
+        transport = SlowTransport(clock)
+        created.append(transport)
+        return transport
+
+    session = IqSession(
+        email="owner@example.com",
+        password="s3cret-pass",
+        transport_factory=factory,
+        clock=clock.now,
+        monotonic=clock.monotonic,
+    )
+    threads = [threading.Thread(target=session.ensure_connected) for _ in range(5)]
+    for thread in threads:
+        thread.start()
+    gate.set()
+    for thread in threads:
+        thread.join(5)
+
+    assert len(created) == 1 and session.state == "CONNECTED"
 
 
 def test_backoff_is_capped() -> None:
@@ -125,7 +297,7 @@ def test_backoff_is_capped() -> None:
     for _ in range(8):
         try:
             session.ensure_connected()
-        except (AuthenticationFailedError, BackoffActiveError):
+        except (SourceUnavailableError, BackoffActiveError):
             pass
         clock.advance(9)
 
@@ -218,7 +390,8 @@ def test_uses_the_iq_server_clock_when_available() -> None:
 
 def test_snapshot_never_exposes_credentials() -> None:
     clock = FakeClock(utc(2026, 11, 26, 12, 0, 30))
-    session, _ = build_session(clock, connect_result=(False, "owner@example.com s3cret-pass"))
+    reason = '{"message":"owner@example.com s3cret-pass"}'
+    session, _ = build_session(clock, connect_result=(False, reason))
 
     with pytest.raises(AuthenticationFailedError) as raised:
         session.ensure_connected()

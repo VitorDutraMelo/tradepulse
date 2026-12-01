@@ -114,12 +114,14 @@ export type GatewayWorkerOptions = {
   requestTimeoutMs?: number;
   maxQueue?: number;
   restartBackoffMaxMs?: number;
+  /** Consecutive worker restarts without one successful answer before halting. */
+  maxConsecutiveRestarts?: number;
   now?: () => number;
   logger?: Logger;
 };
 
 export type GatewayWorkerStatus = {
-  workerState: "STOPPED" | "STARTING" | "READY" | "RESTART_BACKOFF";
+  workerState: "STOPPED" | "STARTING" | "READY" | "RESTART_BACKOFF" | "HALTED";
   workerPid: number | null;
   workerStarts: number;
   workerCrashes: number;
@@ -134,7 +136,10 @@ export type GatewayWorkerStatus = {
   };
   lastErrorCode: string | null;
   session: Record<string, unknown> | null;
+  /** When the session snapshot above was received from the worker. */
+  sessionObservedAt: string | null;
   nextRestartAt: string | null;
+  haltReason: string | null;
 };
 
 /**
@@ -156,11 +161,14 @@ export class GatewayWorker {
   private restartFailures = 0;
   private restartNotBefore = 0;
   private stopping = false;
+  private haltReason: string | null = null;
+  private lastSessionAt: number | null = null;
 
   private readonly spawnWorker: WorkerSpawner;
   private readonly requestTimeoutMs: number;
   private readonly maxQueue: number;
   private readonly restartBackoffMaxMs: number;
+  private readonly maxConsecutiveRestarts: number;
   private readonly now: () => number;
   private readonly log: Logger;
 
@@ -183,6 +191,7 @@ export class GatewayWorker {
     this.requestTimeoutMs = options.requestTimeoutMs ?? 45_000;
     this.maxQueue = options.maxQueue ?? 16;
     this.restartBackoffMaxMs = options.restartBackoffMaxMs ?? 30_000;
+    this.maxConsecutiveRestarts = options.maxConsecutiveRestarts ?? 5;
     this.now = options.now ?? Date.now;
     this.log = options.logger ?? silentLogger;
   }
@@ -249,7 +258,9 @@ export class GatewayWorker {
 
   status(): GatewayWorkerStatus {
     const workerState: GatewayWorkerStatus["workerState"] =
-      this.process === null
+      this.haltReason !== null && this.process === null
+        ? "HALTED"
+        : this.process === null
         ? this.restartNotBefore > this.now()
           ? "RESTART_BACKOFF"
           : "STOPPED"
@@ -277,6 +288,8 @@ export class GatewayWorker {
       },
       lastErrorCode: this.lastErrorCode,
       session: this.lastSession,
+      sessionObservedAt: this.lastSessionAt === null ? null : new Date(this.lastSessionAt).toISOString(),
+      haltReason: this.haltReason,
       nextRestartAt:
         this.restartNotBefore > this.now() ? new Date(this.restartNotBefore).toISOString() : null,
     };
@@ -384,6 +397,15 @@ export class GatewayWorker {
       return this.ready ?? Promise.resolve();
     }
 
+    if (this.haltReason !== null) {
+      return Promise.reject(
+        new GatewayError(
+          "GATEWAY_HALTED",
+          "The IQ gateway stopped for safety; restart the backend to retry.",
+        ),
+      );
+    }
+
     const waitMs = this.restartNotBefore - this.now();
 
     if (waitMs > 0) {
@@ -420,7 +442,8 @@ export class GatewayWorker {
         if (message.type === "ready") {
           clearTimeout(readyTimer);
           this.ready = null;
-          this.restartFailures = 0;
+          // restartFailures is reset by a successful answer, not by "ready":
+          // a worker that starts and then hangs again must still back off.
           resolve();
           return;
         }
@@ -462,10 +485,12 @@ export class GatewayWorker {
 
     if (meta.session && typeof meta.session === "object") {
       this.lastSession = meta.session;
+      this.lastSessionAt = this.now();
     }
 
     if (message.ok === true) {
       this.lastErrorCode = null;
+      this.restartFailures = 0;
       const response: GatewayResponse = {
         result: message.result,
         meta,
@@ -548,6 +573,29 @@ export class GatewayWorker {
 
     this.stats.workerCrashes += 1;
     this.restartFailures += 1;
+
+    // Never restart (= log in again) after the session halted for safety, and
+    // stop after too many restarts in a row without a successful answer.
+    const sessionHalt =
+      this.lastSession && this.lastSession.halted === true && typeof this.lastSession.haltCode === "string"
+        ? this.lastSession.haltCode
+        : null;
+
+    if (sessionHalt !== null || this.restartFailures > this.maxConsecutiveRestarts) {
+      this.haltReason = sessionHalt ?? "GATEWAY_RESTART_LIMIT";
+      this.log("error", "iq_gateway_halted", { reason: this.haltReason, exitCode: code });
+      const job = this.inFlight;
+      if (job !== null) {
+        clearTimeout(job.timer);
+        this.inFlight = null;
+        this.failJob(job, new GatewayError("GATEWAY_HALTED", "The IQ gateway stopped for safety."));
+      }
+      for (const queued of this.queue.splice(0)) {
+        this.failJob(queued, new GatewayError("GATEWAY_HALTED", "The IQ gateway stopped for safety."));
+      }
+      return;
+    }
+
     const backoff = Math.min(1000 * 2 ** (this.restartFailures - 1), this.restartBackoffMaxMs);
     this.restartNotBefore = this.now() + backoff;
     this.log("warn", "iq_gateway_worker_exited", {

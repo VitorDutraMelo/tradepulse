@@ -1,6 +1,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
+import { connectionView, type ConnectionView } from "./connection-status";
 import { GatewayError, type GatewayResponse, type GatewayWorker } from "./gateway-worker";
 import { silentLogger, type Logger } from "./logger";
 import { AnalysisLifecycleRegistry, type AnalysisRecord } from "./signal-lifecycle";
@@ -224,6 +225,11 @@ export class LiveAnalysisService {
     }
 
     return this.view(subscription);
+  }
+
+  /** Read-only connection diagnostics; never starts the worker or logs in. */
+  connection(): ConnectionView {
+    return connectionView(this.gateway.status(), Date.now());
   }
 
   status(): Record<string, unknown> {

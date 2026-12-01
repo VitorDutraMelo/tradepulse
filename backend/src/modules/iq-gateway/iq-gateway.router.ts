@@ -17,6 +17,12 @@ export function createIqGatewayRouter(live: LiveAnalysisService): Router {
     response.status(200).json({ data: live.status() });
   });
 
+  // Read-only connection diagnostics (cached state only: no login, no IQ request).
+  router.get("/connection", (_request, response) => {
+    response.setHeader("Cache-Control", "no-store");
+    response.status(200).json({ data: live.connection() });
+  });
+
   // A.5: lifecycle records (in memory, restored from the local event log).
   router.get("/lifecycle", (request, response) => {
     const parsed = z

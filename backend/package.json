@@ -13,7 +13,8 @@
     "validate:live": "tsx scripts/validate-live.ts",
     "backtest:import": "tsx scripts/backtest-import.ts",
     "backtest:run": "tsx scripts/backtest-run.ts",
-    "backtest:demo": "tsx scripts/backtest-demo.ts"
+    "backtest:demo": "tsx scripts/backtest-demo.ts",
+    "backtest:real-m5": "tsx scripts/backtest-real-m5.ts"
   },
   "keywords": [],
   "author": "",

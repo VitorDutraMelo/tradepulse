@@ -21,6 +21,8 @@ describe.skipIf(!existsSync(python))("gateway worker process (integration)", () 
     const env = { ...process.env };
     delete env.IQ_OPTION_DEMO_EMAIL;
     delete env.IQ_OPTION_DEMO_PASSWORD;
+    // Never read the owner's Windows Credential Manager in a test.
+    env.IQ_OPTION_CREDENTIAL_STORE = "off";
 
     const worker = new GatewayWorker({
       spawnWorker: createPythonWorkerSpawner({

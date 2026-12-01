@@ -31,7 +31,16 @@ from app.backtest.synthetic import DATASET_SCHEMA
 from app.domain.candle import Candle
 from app.signals.series_window import find_gaps
 
-COLLECTOR_VERSION = "iq-history-collector@1"
+COLLECTOR_VERSION = "iq-history-collector@2"
+# Session errors that must stop the run at once, without any retry or new login.
+FATAL_SOURCE_CODES = frozenset(
+    {
+        "IQ_OPTION_CREDENTIALS_MISSING",
+        "IQ_OPTION_AUTH_FAILED",
+        "IQ_OPTION_PRACTICE_NOT_CONFIRMED",
+        "IQ_OPTION_RECONNECT_BACKOFF",
+    }
+)
 MAX_PAGE_SIZE = 1000
 
 
@@ -90,6 +99,7 @@ class CollectorState:
     requests: int = 0
     errors: int = 0
     candles_received: int = 0
+    raw_received: int = 0
     rejected: dict[str, int] = field(default_factory=dict)
     finished: bool = False
     stop_reason: str | None = None
@@ -101,6 +111,7 @@ class CollectorState:
             "requests": self.requests,
             "errors": self.errors,
             "candlesReceived": self.candles_received,
+            "rawReceived": self.raw_received,
             "rejected": self.rejected,
             "finished": self.finished,
             "stopReason": self.stop_reason,
@@ -114,6 +125,7 @@ class CollectorState:
             requests=int(data.get("requests", 0)),  # type: ignore[arg-type]
             errors=int(data.get("errors", 0)),  # type: ignore[arg-type]
             candles_received=int(data.get("candlesReceived", 0)),  # type: ignore[arg-type]
+            raw_received=int(data.get("rawReceived", 0)),  # type: ignore[arg-type]
             rejected=dict(data.get("rejected", {})),  # type: ignore[arg-type]
             finished=bool(data.get("finished", False)),
             stop_reason=data.get("stopReason"),  # type: ignore[arg-type]
@@ -197,12 +209,24 @@ class HistoryCollector:
                 self._log("collector_page_invalid", {"request": state.requests})
                 self._save(state)
                 break
-            except (TimeoutError, ConnectionError, OSError, RuntimeError) as error:
+            except Exception as error:
+                code = getattr(error, "code", None)
+                if not isinstance(
+                    error, (TimeoutError, ConnectionError, OSError, RuntimeError)
+                ) and not isinstance(code, str):
+                    raise
+                if code in FATAL_SOURCE_CODES:
+                    # Authentication / PRACTICE / back-off: stop now, never retry.
+                    state.errors += 1
+                    state.stop_reason = f"FATAL_{code}"
+                    self._log("collector_fatal_error", {"request": state.requests, "code": code})
+                    self._save(state)
+                    break
                 state.errors += 1
                 consecutive_errors += 1
                 self._log(
                     "collector_request_failed",
-                    {"request": state.requests, "error": type(error).__name__},
+                    {"request": state.requests, "error": type(error).__name__, "code": code},
                 )
                 self._save(state)
                 if consecutive_errors >= config.max_consecutive_errors:
@@ -212,6 +236,7 @@ class HistoryCollector:
                 continue
 
             consecutive_errors = 0
+            state.raw_received += len(page)
             collected_at = self._clock()
             # Only strictly older candles make progress; anything else is ignored.
             older = [candle for candle in page if candle.timestamp + interval <= cursor]
