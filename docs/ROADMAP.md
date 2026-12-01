@@ -14,7 +14,7 @@ Cada bloco termina com relatório, aprovação da engenharia e publicação.
 | A.5 | Ciclo de vida dos sinais | **Aceito provisoriamente**; implementado e testado (identidade, estados, transições, reinício, contrato de avaliação); regra financeira depende de N.1 |
 | A.6 | Integração completa do frontend | **Aceito provisoriamente**; implementado e testado (ciclo de vida, explicações, M15, indicadores, gráfico M5 nativo, conexão honesta, offline); estatísticas dependem de A.7/A.8 |
 | A.7 | Histórico e avaliação | **Implementado e testado** (SQLite, histórico imutável, liquidação experimental, métricas descritivas, exportação, telas); validação real pendente |
-| A.8 | Backtesting e validação estatística | Depende de A.7 |
+| A.8 | Backtesting e validação estatística | **A.8.1 e A.8.2 implementados e testados com dados sintéticos (não publicados)**; **A.8.3 (coleta e backtest reais) bloqueado** até nova autorização |
 | A.9 | Revisão M1 | |
 | A.10 | Estabilização geral e PWA | Depende de N.13 para acesso remoto |
 | A.11 | Documentação final e lançamento | |

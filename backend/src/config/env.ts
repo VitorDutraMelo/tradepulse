@@ -57,6 +57,8 @@ const envSchema = z.object({
   LIFECYCLE_STORE_PATH: z.string().default("data/runtime/lifecycle.jsonl"),
   /* A.7: SQLite history database (empty = disabled). Outside Git. */
   HISTORY_DB_PATH: z.string().default("data/history/tradepulse.sqlite"),
+  /* A.8: backtest database, a SEPARATE file from the live history. */
+  BACKTEST_DB_PATH: z.string().default("data/backtest/backtest.sqlite"),
   /* A.7: experimental automatic settlement of on-time candidates. */
   SETTLEMENT_MODE: z.enum(["experimental", "off"]).default("experimental"),
 });
@@ -85,6 +87,7 @@ export const env = {
       : path.resolve(rawEnvironment.PUBLICATION_LOG_PATH),
   HISTORY_DB_PATH:
     rawEnvironment.HISTORY_DB_PATH.trim() === "" ? null : path.resolve(rawEnvironment.HISTORY_DB_PATH),
+  BACKTEST_DB_PATH: path.resolve(rawEnvironment.BACKTEST_DB_PATH),
   LIFECYCLE_STORE_PATH:
     rawEnvironment.LIFECYCLE_STORE_PATH.trim() === ""
       ? null

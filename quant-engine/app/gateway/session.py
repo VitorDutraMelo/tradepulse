@@ -392,7 +392,20 @@ class IqSession:
 
     # ---------------------------------------------------------------- candles
 
-    def fetch_candles(self, symbol: str, timeframe: str, count: int) -> FetchResult:
+    def fetch_candles(
+        self,
+        symbol: str,
+        timeframe: str,
+        count: int,
+        *,
+        end_time: datetime | None = None,
+    ) -> FetchResult:
+        """Closed candles ending at ``end_time`` (default: now).
+
+        ``end_time`` exists for the A.8.2 history collector (paginating
+        backwards); live analysis never passes it. Only closed candles are
+        returned either way.
+        """
         interval = timeframe_seconds(timeframe)
 
         if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 1000:
@@ -409,7 +422,9 @@ class IqSession:
                 symbol=symbol,
                 interval_seconds=interval,
                 count=count,
-                end_time=int(self.reference_now()[0].timestamp()),
+                end_time=int(
+                    (end_time if end_time is not None else self.reference_now()[0]).timestamp()
+                ),
                 timeout_seconds=self._request_timeout,
             )
         except LookupError:

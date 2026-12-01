@@ -73,6 +73,14 @@ código do `backend/` e só roda com `backend/node_modules` instalado.
 - Não guardar o banco em pasta sincronizada (OneDrive etc.): usar `HISTORY_DB_PATH` local. O backend avisa na inicialização.
 - Esquema atual: migração 2 (`audit_integrity`). Testes não devem fixar o número da versão; usar `MIGRATIONS.length`.
 
+## Backtest (A.8) — invariantes
+
+- `backtest.sqlite` é separado do histórico ao vivo; nunca compartilhar tabelas, dados ou conclusões.
+- Proveniência `REAL`/`SYNTHETIC`/`TEST` obrigatória e imutável; conclusões estatísticas só para `REAL`.
+- O replay chama as funções de produção do M1/M5/M15; nunca reimplementar uma estratégia no backtest.
+- Payout é cenário teórico; a regra de empate não está confirmada; `profitabilityClaim.allowed` é sempre `false`.
+- A.8.3 bloqueado: não rodar o coletor real nem backtest real sem autorização expressa do proprietário.
+
 ## Frontend (A.6) — regras
 
 - Toda decisão de exibição fica em `frontend/src/presentation.ts` (funções puras com testes).

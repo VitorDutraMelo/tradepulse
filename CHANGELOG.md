@@ -2,6 +2,27 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [Blocos A.8.1 + A.8.2] — 2026-12-01 — não publicado (aguardando autorização)
+
+### Adicionado
+- Backtest (A.8.1): contrato de conjunto de candles com proveniência obrigatória (`REAL`/`SYNTHETIC`/`TEST`) e hash,
+  validação idêntica em Python e TypeScript, banco separado `backtest.sqlite` (imutável, recusa o histórico ao vivo),
+  replay Python com as funções de produção do M1/M5/M15 sem look-ahead, avaliação com a metodologia do A.7,
+  referências ingênuas, partição cronológica, Wilson, binomial exato, duas proporções, Holm, amostra mínima,
+  valor esperado teórico com payout como cenário (0.85; 0.80 e 0.90) e empate configurável e não confirmado,
+  conclusões bloqueadas para dados não reais, qualidade insuficiente ou amostra pequena.
+- Comandos `npm run backtest:demo`, `backtest:import`, `backtest:run`; gerador sintético `python -m app.backtest.synthetic`.
+- Coletor histórico (A.8.2) `python -m app.cli.collect_iq_option_history`: leitura paginada para trás, ritmo limitado,
+  retomável, medição de profundidade, rejeição de candles inválidos; **bloqueado** sem `--i-authorize-real-iq-option-read`.
+- `docs/BACKTEST.md`, ADR-0012.
+
+### Alterado
+- `IqSession.fetch_candles` aceita `end_time` opcional (padrão inalterado: agora).
+- `BACKTEST_DB_PATH` (padrão `data/backtest/backtest.sqlite`).
+
+### Inalterado
+- M1, M5, M15, histórico do A.7, rotas e frontend.
+
 ## [Revisão do A.7] — 2026-12-01 — não publicada (aguardando autorização)
 
 ### Corrigido

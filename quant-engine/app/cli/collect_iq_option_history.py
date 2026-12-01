@@ -1,0 +1,158 @@
+"""Manual, read-only IQ Option PRACTICE history collector (A.8.2).
+
+BLOCKED BY DEFAULT. It refuses to start (before reading any credential or
+opening any connection) unless ``--i-authorize-real-iq-option-read`` is
+given. A.8.3 (real collection) requires a new, explicit authorisation from
+the owner. Never runs on import, never scheduled, never sends orders.
+
+    python -m app.cli.collect_iq_option_history --symbol GBPUSD-OTC --timeframe 5m \
+        --mode measure-depth --end 2026-12-01T00:00:00Z --work-dir data/backtest-collect \
+        --i-authorize-real-iq-option-read
+"""
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+from app.backtest.candles import parse_time
+from app.backtest.history_collector import CollectorConfig, HistoryCollector, SessionPageSource
+from app.gateway.redaction import redact
+
+SUPPORTED_SYMBOLS = (
+    "EURUSD-OTC",
+    "GBPUSD-OTC",
+    "USDJPY-OTC",
+    "EURJPY-OTC",
+    "EURGBP-OTC",
+    "AUDUSD-OTC",
+    "USDCAD-OTC",
+    "AUDCAD-OTC",
+)
+AUTHORIZATION_FLAG = "--i-authorize-real-iq-option-read"
+EXIT_BLOCKED = 3
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(description="Read-only IQ Option PRACTICE history collector.")
+    result.add_argument("--symbol", choices=SUPPORTED_SYMBOLS, required=True)
+    result.add_argument("--timeframe", choices=("1m", "5m", "15m"), required=True)
+    result.add_argument("--mode", choices=("collect", "measure-depth"), default="collect")
+    result.add_argument(
+        "--end", required=True, help="collect candles closing before this instant (ISO, UTC)"
+    )
+    result.add_argument(
+        "--start", default=None, help="stop once this open time is reached (ISO, UTC)"
+    )
+    result.add_argument("--work-dir", required=True)
+    result.add_argument("--out", default=None, help="dataset file (collect mode)")
+    result.add_argument("--page-size", type=int, default=1000)
+    result.add_argument("--min-interval", type=float, default=2.0)
+    result.add_argument("--max-requests", type=int, default=500)
+    result.add_argument(AUTHORIZATION_FLAG, dest="authorized", action="store_true")
+    return result
+
+
+def _log_to(stream, secrets: tuple[str, ...]):
+    def log(event: str, data: dict[str, object]) -> None:
+        record = {"type": "log", "at": datetime.now(tz=UTC).isoformat(), "event": event}
+        record.update(
+            {
+                key: redact(value, secrets) if isinstance(value, str) else value
+                for key, value in data.items()
+            }
+        )
+        stream.write(json.dumps(record) + "\n")
+        stream.flush()
+
+    return log
+
+
+def main(
+    argv: Sequence[str] | None = None, env: dict[str, str] | None = None, session_factory=None
+) -> int:
+    arguments = parser().parse_args(argv)
+
+    if not arguments.authorized:
+        sys.stderr.write(
+            json.dumps(
+                {
+                    "error": {
+                        "code": "COLLECTION_NOT_AUTHORIZED",
+                        "message": (
+                            "Real IQ Option collection is blocked (A.8.3 not authorised). "
+                            f"Pass {AUTHORIZATION_FLAG} only with the owner's "
+                            "explicit authorisation."
+                        ),
+                    }
+                }
+            )
+            + "\n"
+        )
+        return EXIT_BLOCKED
+
+    if arguments.mode == "collect" and not arguments.out:
+        sys.stderr.write(
+            json.dumps({"error": {"code": "OUT_REQUIRED", "message": "--out is required"}}) + "\n"
+        )
+        return 2
+
+    environment = dict(os.environ if env is None else env)
+    email = environment.get("IQ_OPTION_DEMO_EMAIL", "")
+    password = environment.get("IQ_OPTION_DEMO_PASSWORD", "")
+    secrets = tuple(value for value in (email.strip(), password.strip()) if value)
+    log = _log_to(sys.stderr, secrets)
+
+    config = CollectorConfig(
+        symbol=arguments.symbol,
+        timeframe=arguments.timeframe,
+        end=parse_time(arguments.end),
+        start=parse_time(arguments.start) if arguments.start else None,
+        mode=arguments.mode,
+        page_size=arguments.page_size,
+        min_interval_seconds=arguments.min_interval,
+        max_requests=arguments.max_requests,
+    )
+
+    if session_factory is None:
+        from app.gateway.session import IqSession
+        from app.gateway.transport import IqOptionApiTransport
+
+        def session_factory(user: str, secret: str, logger):
+            return IqSession(
+                email=user,
+                password=secret,
+                transport_factory=lambda u, s: IqOptionApiTransport(u, s),
+                logger=logger,
+            )
+
+    session = session_factory(email, password, log)
+
+    try:
+        collector = HistoryCollector(
+            SessionPageSource(session), config, Path(arguments.work_dir), log=log
+        )
+        state = collector.run()
+
+        if arguments.mode == "measure-depth":
+            sys.stdout.write(json.dumps(collector.depth_report(state)) + "\n")
+        elif state.finished:
+            header = collector.finalize(state, Path(arguments.out))
+            sys.stdout.write(
+                json.dumps({"dataset": arguments.out, "gaps": len(header["gaps"])}) + "\n"
+            )
+        else:
+            sys.stdout.write(json.dumps({"resumable": True, "state": state.to_json()}) + "\n")
+    finally:
+        close = getattr(session, "close", None)
+        if callable(close):
+            close()
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

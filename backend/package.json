@@ -10,7 +10,10 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test:watch": "vitest src",
-    "validate:live": "tsx scripts/validate-live.ts"
+    "validate:live": "tsx scripts/validate-live.ts",
+    "backtest:import": "tsx scripts/backtest-import.ts",
+    "backtest:run": "tsx scripts/backtest-run.ts",
+    "backtest:demo": "tsx scripts/backtest-demo.ts"
   },
   "keywords": [],
   "author": "",

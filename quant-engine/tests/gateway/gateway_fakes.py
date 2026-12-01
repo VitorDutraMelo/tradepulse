@@ -44,6 +44,7 @@ class FakeTransport:
         self.calls: list[str] = []
         self.fail_next: Exception | None = None
         self.candle_requests: list[tuple[str, int, int]] = []
+        self.end_times: list[int] = []
         FakeTransport.instances.append(self)
 
     def connect(self) -> tuple[bool, str | None]:
@@ -77,6 +78,7 @@ class FakeTransport:
     ) -> list[dict[str, object]]:
         self.calls.append("request_candles")
         self.candle_requests.append((symbol, interval_seconds, count))
+        self.end_times.append(end_time)
 
         if self.fail_next is not None:
             error, self.fail_next = self.fail_next, None

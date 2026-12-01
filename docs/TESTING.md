@@ -4,6 +4,20 @@
 > provam a lógica com dados simulados; o comportamento com a fonte real ainda precisa ser
 > comprovado pelo procedimento ao final deste documento.
 
+## A.8.1 + A.8.2 (01/12/2026; não publicado)
+
+| Verificação | Revisão do A.7 (`7883859`) | A.8.1 + A.8.2 |
+|---|---|---|
+| Python `pytest` / `ruff` | 344 / 0 | **378 / 0** (+34: candles, replay, coletor, `end_time` da sessão) |
+| Backend `vitest` | 198 | **252** (+54: estatística contra SciPy, contrato de dados, banco separado, motor, integração Node ↔ Python) |
+| Backtest + histórico no Node 24.22 | — | **133 aprovados** |
+| Frontend `vitest` | 50 | **50** (sem mudanças) |
+| Typecheck e build backend e frontend; typecheck dos scripts | passa | passa |
+| `npm run backtest:demo` (sintético, sem IQ Option) | — | aprovado (M1 1.500 decisões; M5 1.300 decisões, 17 avaliados) |
+| **Total** | 592 | **680** |
+
+Nenhum teste consulta a IQ Option: o coletor usa fontes falsas e o replay usa candles sintéticos.
+
 ## Revisão do A.7 (01/12/2026; Node 22.23 e Node 24.22, Python 3.14.6)
 
 | Verificação | A.7 (`4f0e8d7`) | Depois da revisão |

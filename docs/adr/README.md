@@ -13,3 +13,4 @@
 | [0009](0009-signal-lifecycle-registry.md) | Registro do ciclo de vida das análises | Aceita (A.5); persistência substituída por SQLite no A.7 |
 | [0010](0010-sqlite-history-node-sqlite.md) | Histórico em SQLite com `node:sqlite` | Aceita (A.7); resolve N.7 |
 | [0011](0011-experimental-evaluation-and-settlement.md) | Avaliação teórica experimental e liquidação automática | Aceita como experimental (A.7); N.1 pendente |
+| [0012](0012-backtest-architecture-and-separation.md) | Arquitetura do backtest e separação dos dados | Aceita (A.8.1/A.8.2); A.8.3 bloqueado |

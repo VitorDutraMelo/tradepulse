@@ -26,7 +26,7 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 | Histórico persistente (SQLite, imutável, filtros, paginação, detalhes, exportação) | **Testado** | A.7; sem dados reais ainda; registros legados do Python não migrados |
 | Avaliação teórica e liquidação automática | **Testado** | A.7: metodologia experimental `exp-close-to-close-1candle@1`; regra definitiva pendente (N.1) |
 | Estatísticas de desempenho | **Parcial** | Métricas descritivas por estratégia/versão/metodologia com denominador e Wilson (A.7); inferência e backtesting no A.8 |
-| Backtesting | **Ausente** | |
+| Backtesting | **Parcial** | A.8.1/A.8.2: replay sem look-ahead, banco separado, protocolo, estatística e coletor travado, testados com dados sintéticos; A.8.3 bloqueado |
 | Frontend: conexão, atualidade, latência, estratégia, ciclo de vida, explicações, M15 | **Testado** | 40 testes Vitest + verificação visual em 4 tamanhos (A.6); sem dados reais |
 | Frontend: gráfico de candles | **Testado** | M1 e M5 nativos, eixo temporal real, candle da análise destacado (A.6) |
 | Frontend: histórico e desempenho experimental | **Testado** | A.7: telas Histórico e Desempenho, estados vazios honestos, verificação visual |
@@ -46,7 +46,11 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 
 Itens que mudaram no A.7: Histórico (0,5 → 1), Avaliação (0,5 → 1), Estatísticas (0 → 0,5: só descritivas).
 Continuam 0,5: Seleção de ativos e M5 (N.10), Qualidade dos dados (M1 sem verificação de lacunas) e PWA (A.10).
-Backtesting continua 0. Ter métricas implementadas **não** é validação estatística: não há dados reais.
+Backtesting continua 0 no A.7. Ter métricas implementadas **não** é validação estatística: não há dados reais.
+
+**A.8.1 + A.8.2 (01/12/2026, ainda não publicado):** Backtesting 0 → 0,5 (infraestrutura testada só com dados
+sintéticos; A.8.3 bloqueado) ⇒ implementação **19,0 / 22 ≈ 86%**. Validação real continua ≈ 5–10% e validação
+estatística continua **0%**: nenhum backtest com dados reais foi executado.
 Cálculo detalhado em [reports/A7-RELATORIO.md](reports/A7-RELATORIO.md).
 
 ## Decisões pendentes
