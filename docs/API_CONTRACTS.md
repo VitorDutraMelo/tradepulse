@@ -75,6 +75,14 @@ Códigos HTTP: `400` (parâmetros), `422` (`STRATEGY_NOT_AVAILABLE_FOR_SYMBOL|TI
 `session` contém `state`, `accountMode`, `credentialsConfigured` (booleano), contadores de login e
 reconexão e o desvio do relógio. **Nunca contém e-mail, senha, token ou ssid.**
 
+### `GET /api/v1/diagnostics`
+
+Somente leitura, `Cache-Control: no-store`; nunca inicia o worker nem consulta a IQ Option. `data` segue
+`tradepulse.diagnostics/1`: `backend`, `pythonEngine`, `connection` (estado, `accountMode`, `credentialSource`,
+sem valores), `storage`, `collection` (`NONE|IN_PROGRESS|STOPPED|COMPLETED|ABORTED|UNREADABLE`, só contagens),
+`strategy` e `validation.steps[]` (`OK|PENDING|IN_PROGRESS|BLOCKED|UNKNOWN`) com `blockingReason`. Nenhum caminho de
+arquivo é incluído. `ordersSupported` é sempre `false`.
+
 ### `GET /api/v1/health`
 
 `{ status: "ok", service, iqGateway: { workerState, sessionState } }`. Indica a API viva, não que a IQ está disponível.

@@ -1369,3 +1369,81 @@ summary:focus-visible {
 [data-view="strategy"] .tp-metric-card[data-card="sensitivity"] {
   margin-top: 16px;
 }
+
+/* Local diagnostics (operação local confiável) */
+.tp-notice-list {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.tp-notice-list .tp-explanation {
+  margin: 0;
+}
+
+[data-view="diagnostics"] .tp-metrics-grid {
+  margin-bottom: 16px;
+}
+
+.tp-checklist-card {
+  margin-bottom: 16px;
+}
+
+.tp-check-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.tp-check-list li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 8px;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+
+.tp-check-mark {
+  display: inline-flex;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 20px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #9fb0bb;
+}
+
+.tp-check-list li.tone-ok .tp-check-mark {
+  color: #59efa0;
+  background: rgba(89, 239, 160, 0.12);
+}
+
+.tp-check-list li.tone-warn .tp-check-mark {
+  color: #f2c665;
+  background: rgba(242, 198, 101, 0.12);
+}
+
+.tp-check-list li.tone-error .tp-check-mark {
+  color: #f06470;
+  background: rgba(240, 100, 112, 0.12);
+}
+
+.tp-check-state {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9fb0bb;
+}
+
+.tp-subhead {
+  margin: 20px 0 10px;
+  font-size: 14px;
+  color: #9fb0bb;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

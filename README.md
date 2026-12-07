@@ -43,6 +43,9 @@ Regras completas: [docs/TRADING_STRATEGIES.md](docs/TRADING_STRATEGIES.md).
 
 ## Executar localmente (Windows / PowerShell)
 
+Caminho curto: [docs/LOCAL.md](docs/LOCAL.md) — scripts `scripts/start-backend.ps1`, `scripts/start-frontend.ps1`,
+`scripts/test-all.ps1` e `scripts/smoke.ps1`, e a aba **Diagnóstico**.
+
 Requisitos: Node.js 24 (testado com 24.21), Python 3.14 (testado com 3.14.8), Git.
 
 ```powershell
@@ -74,7 +77,8 @@ cd backend
 npm run dev
 ```
 
-A tela **Conexão** mostra o estado da sessão (nunca as credenciais).
+A aba **Diagnóstico** mostra backend, motor Python, sessão PRACTICE, origem da credencial (nunca o valor), coleta,
+estado da estratégia e o que falta para validá-la.
 
 Em outro terminal:
 
@@ -90,8 +94,10 @@ Abra `http://127.0.0.1:5173`. O backend aceita conexões **apenas de loopback** 
 ```powershell
 cd quant-engine; .\.venv\Scripts\python.exe -m pytest; .\.venv\Scripts\python.exe -m ruff check .
 cd ..\backend;  npm test; npm run typecheck; npm run build
-cd ..\frontend; npm run typecheck; npm run build
+cd ..\frontend; npm test; npm run typecheck; npm run build
 ```
+
+Ou tudo de uma vez: `scripts\test-all.ps1` (e `scripts\smoke.ps1` com o backend rodando).
 
 Resultados atuais e limites da validação: [docs/TESTING.md](docs/TESTING.md).
 
@@ -100,6 +106,7 @@ Resultados atuais e limites da validação: [docs/TESTING.md](docs/TESTING.md).
 | Documento | Conteúdo |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | Histórico de mudanças |
+| [docs/LOCAL.md](docs/LOCAL.md) | Operação local: scripts, diagnóstico, smoke |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | Continuidade: onde o projeto está e o que vem a seguir |
 | [CLAUDE.md](CLAUDE.md) | Regras permanentes para o Claude neste repositório |
 | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | O que está implementado, testado, validado e bloqueado |

@@ -12,7 +12,9 @@ import {
   units,
   VERDICT_LABEL,
 } from '../presentation';
+import { getDiagnostics, type Diagnostics } from '../diagnostics';
 import { getStrategyBoard, type ArmSummary, type StrategyBoard } from '../strategyBoard';
+import { OperationNotices } from './DiagnosticsView';
 
 const dash = (value: number | string | null | undefined) => (value === null || value === undefined ? '—' : String(value));
 const p = (value: number | null | undefined) => (value === null || value === undefined ? '—' : value.toFixed(4));
@@ -207,10 +209,16 @@ export function StrategyBoardDetails({ board }: { board: StrategyBoard }) {
 export default function StrategyBoardView({ online }: { online: boolean }) {
   const [board, setBoard] = useState<StrategyBoard | null>(null);
   const [error, setError] = useState('');
+  const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
+    // Local diagnostics only (no IQ request): data, collection and status notices.
+    getDiagnostics(controller.signal)
+      .then(setDiagnostics)
+      .catch(() => setDiagnostics(null));
     getStrategyBoard(controller.signal)
       .then((data) => {
         setBoard(data);
@@ -218,6 +226,7 @@ export default function StrategyBoardView({ online }: { online: boolean }) {
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
+        setErrorCode(reason instanceof LiveRequestError ? reason.code ?? 'ERROR' : 'ERROR');
         setError(reason instanceof LiveRequestError && reason.code === 'BACKEND_UNREACHABLE' ? 'Backend indisponível.' : 'Não foi possível ler o Strategy Board.');
       });
     return () => controller.abort();
@@ -234,8 +243,8 @@ export default function StrategyBoardView({ online }: { online: boolean }) {
           </p>
         </div>
       </div>
-      {!online && <div className="tp-empty tone-error"><strong>Navegador sem internet</strong></div>}
-      {error && <div className="tp-empty tone-error"><strong>{error}</strong></div>}
+      <OperationNotices diagnostics={diagnostics} errorCode={errorCode} online={online} omit={['STRATEGY_BLOCKED', 'CRITERIA_FAILED']} />
+      {online && error && errorCode !== 'BACKEND_UNREACHABLE' && <div className="tp-empty tone-error"><strong>{error}</strong></div>}
       {board && <StrategyBoardDetails board={board} />}
     </section>
   );

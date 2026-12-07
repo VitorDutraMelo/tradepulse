@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 import { timeUTC } from './api';
-import ConnectionView from './components/ConnectionView';
+import DiagnosticsView from './components/DiagnosticsView';
 import HistoryView from './components/HistoryView';
 import MarketPanel, { ASSETS, type Slot } from './components/MarketPanel';
 import MetricsView from './components/MetricsView';
@@ -44,14 +44,14 @@ const initial = (symbol: string): Slot => ({
   updated: null,
 });
 
-type Section = 'dashboard' | 'strategy' | 'history' | 'metrics' | 'connection';
+type Section = 'dashboard' | 'strategy' | 'history' | 'metrics' | 'diagnostics';
 
 const NAV: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
   { id: 'strategy', label: 'Estratégia', icon: ClipboardCheck },
   { id: 'history', label: 'Histórico', icon: History },
   { id: 'metrics', label: 'Desempenho', icon: BarChart3 },
-  { id: 'connection', label: 'Conexão', icon: PlugZap },
+  { id: 'diagnostics', label: 'Diagnóstico', icon: PlugZap },
 ];
 
 function useOnline(): boolean {
@@ -297,7 +297,7 @@ export default function App() {
           {section === 'strategy' && <StrategyBoardView online={online} />}
           {section === 'history' && <HistoryView online={online} />}
           {section === 'metrics' && <MetricsView online={online} />}
-          {section === 'connection' && <ConnectionView online={online} />}
+          {section === 'diagnostics' && <DiagnosticsView online={online} />}
 
           {section === 'dashboard' && (
           <>

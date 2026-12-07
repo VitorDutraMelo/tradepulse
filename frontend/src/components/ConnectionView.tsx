@@ -1,13 +1,8 @@
-import { useEffect, useState } from 'react';
 import { KeyRound, PlugZap, ShieldCheck } from 'lucide-react';
 
 import { timeUTC } from '../api';
-import { getConnection, type ConnectionView as View } from '../connection';
-import { LiveRequestError } from '../live';
+import type { ConnectionView as View } from '../connection';
 import { ago, connectionDiagnostic, CREDENTIAL_SOURCE_LABEL } from '../presentation';
-
-/** Reads cached backend state only: polling it never reaches IQ Option. */
-const POLL_MS = 5000;
 
 const dash = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : String(value));
 const utc = (iso: string | null) => (iso ? timeUTC(iso) : '—');
@@ -74,55 +69,5 @@ export function ConnectionDetails({ view, errorCode, online, nowMs }: { view: Vi
         </div>
       )}
     </>
-  );
-}
-
-export default function ConnectionView({ online }: { online: boolean }) {
-  const [view, setView] = useState<View | null>(null);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!online) return;
-    let controller = new AbortController();
-
-    const load = () => {
-      controller.abort();
-      controller = new AbortController();
-      getConnection(controller.signal)
-        .then((data) => {
-          setView(data);
-          setErrorCode(null);
-          setNowMs(Date.now());
-        })
-        .catch((reason: unknown) => {
-          if (controller.signal.aborted) return;
-          setErrorCode(reason instanceof LiveRequestError ? reason.code ?? 'ERROR' : 'ERROR');
-          setNowMs(Date.now());
-        });
-    };
-
-    load();
-    const timer = window.setInterval(load, POLL_MS);
-    return () => {
-      window.clearInterval(timer);
-      controller.abort();
-    };
-  }, [online]);
-
-  return (
-    <section className="tp-section-view" data-view="connection">
-      <div className="tp-view-head">
-        <div>
-          <span className="tp-eyebrow">DIAGNÓSTICO DA CONEXÃO</span>
-          <h2>IQ Option PRACTICE</h2>
-          <p className="tp-muted">
-            Estado da sessão mantida pelo backend. Esta tela só lê o estado guardado no backend: não faz login, não consulta a IQ Option e
-            não envia ordens.
-          </p>
-        </div>
-      </div>
-      <ConnectionDetails view={view} errorCode={errorCode} online={online} nowMs={nowMs} />
-    </section>
   );
 }

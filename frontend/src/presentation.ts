@@ -563,7 +563,7 @@ const RESTART = "Reinicie o backend depois de corrigir a causa: a sessão não t
 
 const DIAGNOSTICS: Record<DiagnosticKind, Omit<Diagnostic, "kind">> = {
   BROWSER_OFFLINE: { tone: "error", label: "Navegador sem internet", detail: "O painel não consegue falar com o backend local.", action: null },
-  BACKEND_UNREACHABLE: { tone: "error", label: "Backend indisponível", detail: "O backend local não respondeu.", action: "Confira se o backend está rodando (npm run dev em backend/)." },
+  BACKEND_UNREACHABLE: { tone: "error", label: "Backend indisponível", detail: "O backend local não respondeu.", action: "Inicie o backend: scripts/start-backend (ou npm run dev em backend/)." },
   NOT_STARTED: { tone: "info", label: "Sessão ainda não iniciada", detail: "O backend conecta à IQ Option PRACTICE na primeira análise pedida pelo painel.", action: "Abra o Painel de análises para iniciar a sessão." },
   DISCONNECTED: { tone: "warn", label: "Desconectado", detail: "Não há sessão ativa no momento. A próxima análise reconecta.", action: null },
   CONNECTING: { tone: "info", label: "Conectando", detail: "Login e confirmação do modo PRACTICE em andamento.", action: null },
@@ -659,4 +659,121 @@ export function units(value: number | null | undefined): string {
 /** Drawdown magnitude in theoretical units (no sign); "—" when absent. */
 export function drawdown(value: number | null | undefined): string {
   return value === null || value === undefined || !Number.isFinite(value) ? "—" : Math.abs(value).toFixed(2);
+}
+
+// ---------------------------------------------------- local operation (diagnostics)
+
+export type CheckStateView = { label: string; tone: Tone; symbol: string };
+
+export const CHECK_STATE_VIEW: Record<string, CheckStateView> = {
+  OK: { label: "ok", tone: "ok", symbol: "✓" },
+  IN_PROGRESS: { label: "em andamento", tone: "info", symbol: "…" },
+  PENDING: { label: "pendente", tone: "warn", symbol: "○" },
+  BLOCKED: { label: "bloqueado", tone: "error", symbol: "✕" },
+  UNKNOWN: { label: "desconhecido", tone: "info", symbol: "?" },
+};
+
+export function checkStateView(state: string | null | undefined): CheckStateView {
+  return CHECK_STATE_VIEW[state ?? ""] ?? CHECK_STATE_VIEW.UNKNOWN;
+}
+
+export const PYTHON_STATE_LABEL: Record<string, string> = {
+  CONFIGURED: "Configurado",
+  MISSING_EXECUTABLE: "Executável Python não encontrado",
+  MISSING_DIRECTORY: "Pasta quant-engine não encontrada",
+};
+
+export const COLLECTION_STATE_LABEL: Record<string, string> = {
+  NONE: "Nenhuma coleta",
+  IN_PROGRESS: "Em andamento",
+  STOPPED: "Parada (retomável)",
+  COMPLETED: "Concluída",
+  ABORTED: "Interrompida",
+  UNREADABLE: "Ilegível",
+};
+
+export type OperationNoticeKind =
+  | "BROWSER_OFFLINE"
+  | "BACKEND_DOWN"
+  | "PYTHON_MISSING"
+  | "NO_CONNECTION"
+  | "COLLECTING"
+  | "NO_REAL_DATA"
+  | "BACKTEST_INCONCLUSIVE"
+  | "STRATEGY_BLOCKED"
+  | "CRITERIA_FAILED"
+  | "SYNCED_FOLDER";
+
+export type OperationNotice = { kind: OperationNoticeKind; tone: Tone; label: string; detail: string };
+
+type DiagnosticsLike = {
+  pythonEngine: { state: string };
+  connection: { state: string };
+  storage: { backtestDatabase: string; historyInSyncedFolder: boolean };
+  collection: { state: string; detail: string };
+  strategy: { status: string; reasons: string[]; holdoutEvaluated: number | null; minimumSample: number | null };
+};
+
+/**
+ * Every state the owner must notice, in display order. Pure: built only from
+ * the backend diagnostics. Never says "validated" or "positive" without the
+ * backend's own VALIDADA status, and never shows market data.
+ */
+export function operationNotices(
+  diagnostics: DiagnosticsLike | null,
+  errorCode: string | null,
+  online: boolean,
+): OperationNotice[] {
+  if (!online) {
+    return [{ kind: "BROWSER_OFFLINE", tone: "error", label: "Navegador sem internet", detail: "O painel não consegue falar com o backend local." }];
+  }
+  if (errorCode === "BACKEND_UNREACHABLE") {
+    return [
+      {
+        kind: "BACKEND_DOWN",
+        tone: "error",
+        label: "Backend fora do ar",
+        detail: "O backend local não respondeu. Inicie-o com scripts/start-backend (ou npm run dev em backend/).",
+      },
+    ];
+  }
+  if (!diagnostics) return [];
+
+  const notices: OperationNotice[] = [];
+  const add = (kind: OperationNoticeKind, tone: Tone, label: string, detail: string) => notices.push({ kind, tone, label, detail });
+
+  if (diagnostics.pythonEngine.state !== "CONFIGURED") {
+    add("PYTHON_MISSING", "error", "Motor Python indisponível", `${PYTHON_STATE_LABEL[diagnostics.pythonEngine.state] ?? "Motor Python ausente"}: ajuste QUANT_ENGINE_PYTHON no terminal do backend.`);
+  }
+  if (diagnostics.connection.state !== "CONNECTED_PRACTICE") {
+    add("NO_CONNECTION", "warn", "Sem conexão PRACTICE", "Nenhuma sessão IQ Option PRACTICE confirmada agora. Nenhuma direção é exibida sem dados atuais.");
+  }
+  if (diagnostics.collection.state === "IN_PROGRESS") {
+    add("COLLECTING", "info", "Coleta em andamento", `${diagnostics.collection.detail} O backtest só pode ser rodado depois que ela terminar.`);
+  }
+  if (diagnostics.storage.backtestDatabase !== "AVAILABLE") {
+    add("NO_REAL_DATA", "warn", "Sem dados reais", "Ainda não há backtest com candles reais da IQ Option PRACTICE para esta versão da estratégia.");
+  }
+  const { status, holdoutEvaluated, minimumSample, reasons } = diagnostics.strategy;
+  if (status === "INCONCLUSIVA") {
+    const sample = holdoutEvaluated !== null && minimumSample !== null ? ` (${holdoutEvaluated} de ${minimumSample} avaliados no teste)` : "";
+    add("BACKTEST_INCONCLUSIVE", "warn", "Backtest inconclusivo", `Amostra real insuficiente${sample}. Não é um resultado positivo.`);
+  } else if (status === "BLOQUEADA") {
+    add("STRATEGY_BLOCKED", "error", "Estratégia bloqueada", reasons[0] ?? "Sem dados reais válidos para avaliar a estratégia.");
+  } else if (status === "EXPERIMENTAL") {
+    add("CRITERIA_FAILED", "warn", "Critérios não atendidos", reasons[0] ?? "Pelo menos um critério pré-registrado não foi atendido.");
+  }
+  if (diagnostics.storage.historyInSyncedFolder) {
+    add("SYNCED_FOLDER", "warn", "Banco em pasta sincronizada", "HISTORY_DB_PATH está em OneDrive/Dropbox: use uma pasta local (ex.: %LOCALAPPDATA%\\TradePulse).");
+  }
+  return notices;
+}
+
+/** "1 h 05 min" / "42 s"; "—" when absent. */
+export function uptime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return "—";
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
 }

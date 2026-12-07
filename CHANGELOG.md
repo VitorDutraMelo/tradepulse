@@ -2,6 +2,19 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [Operação local confiável] — 2026-12-07
+
+### Adicionado
+- `GET /api/v1/diagnostics` (`tradepulse.diagnostics/1`, somente leitura, sem caminhos nem credenciais): backend,
+  motor Python, sessão PRACTICE e origem da credencial, armazenamento, estado da coleta histórica (lido dos arquivos
+  de estado do coletor em `COLLECTION_DIR`), estado da estratégia e checklist do que falta para validar.
+- Aba **Diagnóstico** (substitui "Conexão", que continua embutida nela) e avisos de estado também no Strategy Board:
+  backend fora do ar, motor Python ausente, sem conexão, sem dados reais, coleta em andamento, backtest inconclusivo,
+  estratégia bloqueada, critérios não atendidos, banco em pasta sincronizada.
+- Scripts `scripts/start-backend|start-frontend|test-all|smoke` (`.ps1` e `.sh`); bancos em `%LOCALAPPDATA%\TradePulse`.
+- Smoke tests: `backend/src/smoke.test.ts` (Vitest) e `npm run smoke` contra o backend em execução.
+- [docs/LOCAL.md](docs/LOCAL.md).
+
 ## [A.8 — Strategy Board e robustez] — 2026-12-07
 
 ### Adicionado

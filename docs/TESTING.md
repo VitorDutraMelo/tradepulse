@@ -248,3 +248,10 @@ Conferir que `quant-engine` passa nos testes (`pytest`) antes da sessão real.
 | Análises no histórico | uma por candle e par acompanhado; nenhuma duplicada após F5 e reinício |
 | Liquidação | todo candidato no prazo termina "Avaliado (teórico)" ou "Resultado indisponível" com motivo; nenhum WAIT, atrasado ou inválido avaliado |
 | Métricas | taxa exibida só com denominador > 0, sempre com o denominador e as exclusões |
+
+## Operação local e smoke
+
+`scripts/test-all.ps1` (ou `.sh`) roda toda a verificação acima com o cofre de credenciais desligado. Com o backend
+iniciado, `scripts/smoke.ps1` (`npm run smoke`) verifica health, connection, strategy-board, diagnostics e as falhas
+esperadas; `backend/src/smoke.test.ts` cobre o mesmo sem servidor. Nenhum dos dois acessa a IQ Option. Ver
+[LOCAL.md](LOCAL.md).

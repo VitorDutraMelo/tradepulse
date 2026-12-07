@@ -1,6 +1,6 @@
 # Estado do projeto
 
-_Atualizado em 07/12/2026 (Strategy Board e robustez do A.8)._
+_Atualizado em 07/12/2026 (operação local confiável)._
 
 Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes automatizados ·
 **Implementado** = código existe sem teste específico · **Parcial** · **Ausente** · **Bloqueado**.
@@ -12,6 +12,7 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 | Sessão IQ persistente (1 login, PRACTICE verificado, backoff) | **Testado** | Lock, parada em login recusado/PRACTICE não confirmado, rate limit, limite de reconexões (01/12); validação real pendente no Windows |
 | Credenciais no Gerenciador de Credenciais do Windows | **Testado** | Cofre falso nos testes; uso real pendente no Windows |
 | Diagnóstico da conexão (rota + tela Conexão) | **Testado** | Verificação visual real só no estado "credenciais ausentes" |
+| Diagnóstico local (rota + aba Diagnóstico, checklist de validação) | **Testado** | Smoke contra backend real em Linux; scripts `.ps1` não executados no Windows |
 | Fila, deduplicação, limite, cancelamento, timeout com reinício | **Testado** | |
 | Coleta de velas fechadas com relógio do servidor IQ | **Testado** | |
 | Cache de candles por vela | **Testado** | |

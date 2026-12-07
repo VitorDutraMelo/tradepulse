@@ -59,6 +59,8 @@ const envSchema = z.object({
   HISTORY_DB_PATH: z.string().default("data/history/tradepulse.sqlite"),
   /* A.8: backtest database, a SEPARATE file from the live history. */
   BACKTEST_DB_PATH: z.string().default("data/backtest/backtest.sqlite"),
+  /* A.8.3: collector work/output folder, read (never written) by the diagnostics. */
+  COLLECTION_DIR: z.string().default("../quant-engine/data/backtest-collect"),
   /* A.7: experimental automatic settlement of on-time candidates. */
   SETTLEMENT_MODE: z.enum(["experimental", "off"]).default("experimental"),
 });
@@ -88,6 +90,8 @@ export const env = {
   HISTORY_DB_PATH:
     rawEnvironment.HISTORY_DB_PATH.trim() === "" ? null : path.resolve(rawEnvironment.HISTORY_DB_PATH),
   BACKTEST_DB_PATH: path.resolve(rawEnvironment.BACKTEST_DB_PATH),
+  COLLECTION_DIR:
+    rawEnvironment.COLLECTION_DIR.trim() === "" ? null : path.resolve(rawEnvironment.COLLECTION_DIR),
   LIFECYCLE_STORE_PATH:
     rawEnvironment.LIFECYCLE_STORE_PATH.trim() === ""
       ? null

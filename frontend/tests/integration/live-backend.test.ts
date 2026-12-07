@@ -24,6 +24,8 @@ let live: any;
 let client: typeof import('../../src/live');
 let presentation: typeof import('../../src/presentation');
 let history: typeof import('../../src/history');
+let diagnostics: typeof import('../../src/diagnostics');
+let strategyBoard: typeof import('../../src/strategyBoard');
 
 function fakeGateway(online: () => boolean) {
   return {
@@ -76,7 +78,13 @@ beforeAll(async () => {
   const historyDb = openHistoryDatabase(':memory:');
   const lifecycle = new AnalysisLifecycleRegistry({ store: new SqliteLifecycleStore(historyDb) });
   live = new LiveAnalysisService(gateway, { now: () => nowMs, publicationLogPath: null, retryScheduleMs: [10], lifecycle });
-  const app = createApp({ gatewayWorker: gateway as never, liveAnalysis: live, historyDb });
+  const app = createApp({
+    gatewayWorker: gateway as never,
+    liveAnalysis: live,
+    historyDb,
+    backtestDbPath: path.join(BACKEND, '__no_backtest_db__.sqlite'),
+    collectionDir: null,
+  });
   server = await new Promise((resolve) => {
     const started = app.listen(0, '127.0.0.1', () => resolve(started));
   });
@@ -84,6 +92,8 @@ beforeAll(async () => {
   client = await import('../../src/live');
   presentation = await import('../../src/presentation');
   history = await import('../../src/history');
+  diagnostics = await import('../../src/diagnostics');
+  strategyBoard = await import('../../src/strategyBoard');
 });
 
 afterAll(() => {
@@ -145,6 +155,21 @@ describe.skipIf(!backendReady)('frontend reading the real backend', () => {
     expect((await csv.text()).split('\r\n')[0]).toContain('methodologyVersion');
   });
 
+  it('reads the local diagnostics and the blocked Strategy Board (no real data)', async () => {
+    const signal = new AbortController().signal;
+    const data = await diagnostics.getDiagnostics(signal);
+    expect(data.schema).toBe('tradepulse.diagnostics/1');
+    expect(data.storage.backtestDatabase).toBe('MISSING');
+    expect(data.strategy.status).toBe('BLOQUEADA');
+    expect(data.validation.complete).toBe(false);
+    const kinds = presentation.operationNotices(data, null, true).map((notice) => notice.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['NO_REAL_DATA', 'STRATEGY_BLOCKED']));
+
+    const board = await strategyBoard.getStrategyBoard(signal);
+    expect(board.backtest).toBeNull();
+    expect(board.status.status).toBe('BLOQUEADA');
+  });
+
   it('never shows the old analysis as current after a disconnection', async () => {
     online = false;
     nowMs = CLOSE_MS + 5 * 60_000 + 3000; // next M5 boundary passed
@@ -163,5 +188,6 @@ describe.skipIf(!backendReady)('frontend reading the real backend', () => {
     server.close();
     await new Promise((resolve) => setTimeout(resolve, 20));
     await expect(client.getLive('GBPUSD-OTC', '5m', new AbortController().signal)).rejects.toMatchObject({ code: 'BACKEND_UNREACHABLE' });
+    await expect(diagnostics.getDiagnostics(new AbortController().signal)).rejects.toMatchObject({ code: 'BACKEND_UNREACHABLE' });
   });
 });

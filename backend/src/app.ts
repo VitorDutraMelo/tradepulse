@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -36,7 +38,12 @@ import {
   type QuantEngineMarketDataClient,
 } from "./modules/market-analysis/python-quant-engine.client";
 import { createMarketDataRouter } from "./modules/market-data/market-data.router";
+import { buildStrategyBoard } from "./modules/strategy-board/strategy-board";
 import { createStrategyBoardRouter } from "./modules/strategy-board/strategy-board.router";
+import { readCollectionStatus } from "./modules/diagnostics/collection-status";
+import { buildDiagnostics } from "./modules/diagnostics/diagnostics";
+import { createDiagnosticsRouter } from "./modules/diagnostics/diagnostics.router";
+import { syncedFolderWarning } from "./modules/history/database";
 
 type AppDependencies = {
   quantEngineClient?: QuantEngineClient;
@@ -55,6 +62,8 @@ type AppDependencies = {
   historyDb?: HistoryDatabase | null;
   /** A.8: backtest database read by the Strategy Board (read-only). */
   backtestDbPath?: string;
+  /** Collector work/output folder read by the diagnostics (``null`` = none). */
+  collectionDir?: string | null;
 };
 
 export type AppServices = {
@@ -67,6 +76,7 @@ export type AppServices = {
 
 export function createApp(dependencies: AppDependencies = {}) {
   const app = express();
+  const startedAtMs = Date.now();
   const logger = env.NODE_ENV === "test" ? silentLogger : jsonLogger;
 
   /*
@@ -192,7 +202,32 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.use("/api/v1/market-data", createMarketDataRouter(quantEngineMarketDataClient));
   app.use("/api/v1/iq-option/signals", createIqOptionSignalRouter(quantEngineIqOptionSignalClient));
 
-  app.use("/api/v1/strategy-board", createStrategyBoardRouter(dependencies.backtestDbPath ?? env.BACKTEST_DB_PATH));
+  const backtestDbPath = dependencies.backtestDbPath ?? env.BACKTEST_DB_PATH;
+  const collectionDir = dependencies.collectionDir !== undefined ? dependencies.collectionDir : env.COLLECTION_DIR;
+  app.use("/api/v1/strategy-board", createStrategyBoardRouter(backtestDbPath));
+  app.use(
+    "/api/v1/diagnostics",
+    createDiagnosticsRouter(() => {
+      const nowMs = Date.now();
+      return buildDiagnostics({
+        nowMs,
+        startedAtMs,
+        nodeVersion: process.version,
+        mode: env.NODE_ENV,
+        python: {
+          executableFound: existsSync(env.QUANT_ENGINE_PYTHON),
+          workingDirectoryFound: existsSync(env.QUANT_ENGINE_WORKING_DIRECTORY),
+        },
+        connection: liveAnalysis.connection(),
+        history: {
+          enabled: historyDb !== null,
+          inSyncedFolder: env.HISTORY_DB_PATH !== null && syncedFolderWarning(env.HISTORY_DB_PATH) !== null,
+        },
+        board: buildStrategyBoard(backtestDbPath),
+        collection: readCollectionStatus(collectionDir, nowMs),
+      });
+    }),
+  );
   app.use("/api/v1/iq-option/demo/history", createHistoryRouter(historyDb, settlement));
   app.use("/api/v1/iq-option/demo", createIqGatewayRouter(liveAnalysis));
 
