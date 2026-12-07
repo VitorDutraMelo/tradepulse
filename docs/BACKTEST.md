@@ -90,6 +90,23 @@ Lacunas são listadas, com a fração do intervalo faltante, e **nunca preenchid
 | Execução única | Uma execução por protocolo + conjuntos. Para dados **reais**, o período de teste é aberto **uma única vez**, com qualquer protocolo (`HOLDOUT_ALREADY_OPENED`) |
 | Travas | Dados reais exigem `--i-authorize-real-backtest`; sem a flag, `REAL_BACKTEST_NOT_AUTHORIZED` |
 
+## Robustez e Strategy Board (A.8)
+
+Resultado `tradepulse.backtest.result/2` (`backend/src/modules/backtest/robustness.ts`). Tudo em unidades de stake
+**teóricas** (payout principal, empate do protocolo); amostra insuficiente nunca conta como positiva.
+
+| Análise | Regra |
+|---|---|
+| Risco | Acumulado, valor esperado, drawdown máximo e maior sequência desfavorável (total e período de teste) |
+| Walk-forward | 5 janelas consecutivas sem sobreposição; regra fixa, nunca reajustada (cada janela é fora da amostra). Suficiente ≥ 30 avaliados; `ESTAVEL` só se todas as janelas suficientes (mín. 3) tiverem VE > 0; senão `INSTAVEL` ou `INSUFICIENTE` |
+| Sensibilidade | 6 vizinhos um a um dos limites aprovados (ADX 18/22, distância 0,15/0,25 ATR, RSI ±2 pontos) via a **mesma** função de produção com `thresholds` injetados (padrão = `PRODUCTION_THRESHOLDS`, ao vivo inalterado). Só no período de desenvolvimento, ≥ 100 avaliados cada. `PICO_SUSPEITO` se um vizinho cair > 5 pp ou inverter o sinal do VE. Nenhum parâmetro é adotado |
+| Bootstrap em blocos | Blocos móveis de ~n^(1/3), 2.000 reamostragens, semente do protocolo, n ≥ 30: p5/mediana/p95 do acumulado, drawdown mediana/p95/p99, P(acumulado < 0) |
+| Estado | `BLOQUEADA` (sem dados reais ou qualidade) → `INCONCLUSIVA` (teste < amostra mínima) → `VALIDADA` (H_BREAK_EVEN significativo com Holm **e** walk-forward estável **e** sensibilidade estável **e** p5 do bootstrap > 0) ou `EXPERIMENTAL` |
+
+`GET /api/v1/strategy-board` (somente leitura; abre o `backtest.sqlite` em modo leitura e não o cria) mostra a única
+estratégia (M5 GBPUSD-OTC + M15, versão atual) e o **último backtest REAL da mesma versão**; execuções sintéticas ou de
+teste nunca alimentam o board. Tela **Estratégia** no frontend.
+
 ## Coletor histórico (A.8.2) — construído, testado, **desligado**
 
 `python -m app.cli.collect_iq_option_history` (em `quant-engine/`):

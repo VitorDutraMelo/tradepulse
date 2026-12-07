@@ -13,8 +13,28 @@ from collections.abc import Sequence
 
 from app.backtest.candles import parse_time, validate_series
 from app.backtest.replay import replay_m1, replay_m5
+from app.cli.get_iq_option_demo_m5_signal import PRODUCTION_THRESHOLDS, M5Thresholds
 
 REQUIRED_SERIES = {"M1": ("1m",), "M5": ("5m", "15m")}
+
+
+def parse_thresholds(raw: object) -> M5Thresholds:
+    """Sensitivity variant (backtest only). Unknown keys or non-numbers abort."""
+
+    if raw is None:
+        return PRODUCTION_THRESHOLDS
+    if not isinstance(raw, dict):
+        raise ValueError("thresholds must be an object")
+    known = set(PRODUCTION_THRESHOLDS.to_payload())
+    unknown = set(raw) - known
+    if unknown:
+        raise ValueError(f"unknown thresholds: {sorted(unknown)}")
+    values = {}
+    for key, value in raw.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"threshold {key} must be a number")
+        values[key] = float(value)
+    return M5Thresholds(**{**PRODUCTION_THRESHOLDS.to_payload(), **values})
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -36,11 +56,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         decide_from = parse_time(request["decideFrom"]) if request.get("decideFrom") else None
         decide_to = parse_time(request["decideTo"]) if request.get("decideTo") else None
         symbol = str(request["symbol"])
+        thresholds = parse_thresholds(request.get("thresholds"))
+        if strategy != "M5" and thresholds != PRODUCTION_THRESHOLDS:
+            raise ValueError("thresholds are only available for the M5 sensitivity analysis")
 
         decisions = (
             replay_m1(symbol, series["1m"], decide_from, decide_to)
             if strategy == "M1"
-            else replay_m5(symbol, series["5m"], series["15m"], decide_from, decide_to)
+            else replay_m5(
+                symbol, series["5m"], series["15m"], decide_from, decide_to, thresholds=thresholds
+            )
         )
 
         for decision in decisions:

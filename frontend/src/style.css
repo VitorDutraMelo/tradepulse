@@ -1351,3 +1351,21 @@ summary:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* --- A.8: Strategy Board (existing palette) --- */
+
+.tp-rule-list {
+  margin: 8px 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+[data-view="strategy"] .tp-metrics-grid {
+  margin-top: 16px;
+}
+
+[data-view="strategy"] .tp-metric-card[data-card="sensitivity"] {
+  margin-top: 16px;
+}

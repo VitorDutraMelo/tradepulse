@@ -1,6 +1,6 @@
 # Estado do projeto
 
-_Atualizado em 01/12/2026 (conexão persistente e cofre de credenciais)._
+_Atualizado em 07/12/2026 (Strategy Board e robustez do A.8)._
 
 Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes automatizados ·
 **Implementado** = código existe sem teste específico · **Parcial** · **Ausente** · **Bloqueado**.
@@ -28,7 +28,8 @@ Legenda: **Validado** = comprovado com a IQ Option real · **Testado** = testes 
 | Histórico persistente (SQLite, imutável, filtros, paginação, detalhes, exportação) | **Testado** | A.7; sem dados reais ainda; registros legados do Python não migrados |
 | Avaliação teórica e liquidação automática | **Testado** | A.7: metodologia experimental `exp-close-to-close-1candle@1`; regra definitiva pendente (N.1) |
 | Estatísticas de desempenho | **Parcial** | Métricas descritivas por estratégia/versão/metodologia com denominador e Wilson (A.7); inferência e backtesting no A.8 |
-| Backtesting | **Parcial** | A.8.1/A.8.2: replay sem look-ahead, banco separado, protocolo, estatística e coletor travado, testados com dados sintéticos; A.8.3 bloqueado |
+| Backtesting | **Parcial** | Replay sem look-ahead, banco separado, protocolo, estatística, walk-forward, sensibilidade e bootstrap em blocos testados com dados sintéticos; coleta e backtest reais não executados |
+| Strategy Board (1 estratégia versionada) | **Testado** | Estado atual real: BLOQUEADA (sem backtest com candles reais) |
 | Frontend: conexão, atualidade, latência, estratégia, ciclo de vida, explicações, M15 | **Testado** | 40 testes Vitest + verificação visual em 4 tamanhos (A.6); sem dados reais |
 | Frontend: gráfico de candles | **Testado** | M1 e M5 nativos, eixo temporal real, candle da análise destacado (A.6) |
 | Frontend: histórico e desempenho experimental | **Testado** | A.7: telas Histórico e Desempenho, estados vazios honestos, verificação visual |

@@ -16,7 +16,11 @@ from datetime import datetime, timedelta
 
 from app.backtest.candles import TIMEFRAME_SECONDS
 from app.cli.analyze_iq_option_binary_signal import signal_to_payload
-from app.cli.get_iq_option_demo_m5_signal import get_iq_option_demo_m5_signal
+from app.cli.get_iq_option_demo_m5_signal import (
+    PRODUCTION_THRESHOLDS,
+    M5Thresholds,
+    get_iq_option_demo_m5_signal,
+)
 from app.cli.get_iq_option_demo_m5_signal_with_m15 import apply_m15_confirmation
 from app.cli.iq_option_demo_m15_context import get_iq_option_demo_m15_context
 from app.domain.candle import Candle
@@ -115,14 +119,21 @@ def replay_m5(
     decide_from: datetime | None = None,
     decide_to: datetime | None = None,
     delay: timedelta = DEFAULT_DECISION_DELAY,
+    thresholds: M5Thresholds = PRODUCTION_THRESHOLDS,
 ):
-    """One decision per closed M5 candle: M5 engine + aligned M15 context."""
+    """One decision per closed M5 candle: M5 engine + aligned M15 context.
+
+    ``thresholds`` other than the production ones are used ONLY by the
+    backtest sensitivity analysis; the strategy itself is unchanged.
+    """
     clock = _Clock(now=datetime.min)
     provider = ReplayProvider({"5m": m5_candles, "15m": m15_candles}, clock)
 
     for candle in _decision_candles(m5_candles, decide_from, decide_to):
         clock.now = candle.timestamp + timedelta(seconds=300) + delay
-        m5_payload = get_iq_option_demo_m5_signal(symbol=symbol, provider=provider, now=clock)
+        m5_payload = get_iq_option_demo_m5_signal(
+            symbol=symbol, provider=provider, now=clock, thresholds=thresholds
+        )
         reference_close = datetime.fromisoformat(str(m5_payload["latestClosedCandle"]["closeTime"]))
         context = get_iq_option_demo_m15_context(
             symbol=symbol,

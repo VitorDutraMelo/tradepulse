@@ -15,6 +15,7 @@ import { parseDataset } from "./dataset";
 import { runBacktest } from "./engine";
 import { defaultProtocol } from "./protocol";
 import { runReplay } from "./replay-runner";
+import { M5_PRODUCTION_THRESHOLDS } from "./robustness";
 
 const quantEngine = path.resolve(__dirname, "../../../../quant-engine");
 const python = path.join(quantEngine, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
@@ -55,7 +56,35 @@ describe.skipIf(!existsSync(python))("backtest Node <-> Python (integration)", (
     expect(result.summaries.all.strategy.decisions).toBe(420);
     expect(result.hypotheses.every((h) => h.conclusion === "SEM_CONCLUSAO_DADOS_NAO_REAIS")).toBe(true);
     expect(report).toContain("NÃO REPRESENTAM DESEMPENHO REAL");
-  }, 60_000);
+    // Robustness is computed, but synthetic data never validates the strategy.
+    expect(result.strategyStatus.status).toBe("BLOQUEADA");
+    expect(result.robustness.sensitivity?.rows).toHaveLength(7);
+    expect(result.robustness.walkForward.windows).toHaveLength(5);
+    expect(report).toContain("Walk-forward");
+  }, 120_000);
+
+  it("the sensitivity replay changes only the thresholds, through the production function", async () => {
+    const directory = temp();
+    const m5 = synthetic(directory, "5m", 600, "2026-11-30T00:00:00Z", 31, "GBPUSD-OTC");
+    const m15 = synthetic(directory, "15m", 400, "2026-11-29T23:45:00Z", 32, "GBPUSD-OTC");
+    const series = { "5m": m5.candles, "15m": m15.candles };
+    const production = await replay({ strategy: "M5", symbol: "GBPUSD-OTC", series });
+    const explicit = await replay({ strategy: "M5", symbol: "GBPUSD-OTC", series, thresholds: M5_PRODUCTION_THRESHOLDS });
+    const loose = await replay({ strategy: "M5", symbol: "GBPUSD-OTC", series, thresholds: { ...M5_PRODUCTION_THRESHOLDS, adx_min: 0, ema200_distance_atr_min: 0 } });
+
+    expect(explicit.map((d) => d.extracted)).toEqual(production.map((d) => d.extracted));
+    const count = (list: typeof production) => list.filter((d) => d.extracted.action !== "WAIT").length;
+    expect(count(loose)).toBeGreaterThanOrEqual(count(production));
+    // The engine's final action stays the deliberate WAIT block in every variant.
+    expect(loose.every((d) => d.extracted.engineAction === "WAIT")).toBe(true);
+  }, 120_000);
+
+  it("TypeScript production thresholds match the Python engine", () => {
+    const pythonThresholds = JSON.parse(
+      py(["-c", "import json;from app.cli.get_iq_option_demo_m5_signal import PRODUCTION_THRESHOLDS as t;print(json.dumps(t.to_payload()))"]),
+    );
+    expect(pythonThresholds).toEqual(M5_PRODUCTION_THRESHOLDS);
+  });
 
   it("Python and TypeScript apply the same candle rules", () => {
     const records = [

@@ -36,6 +36,7 @@ import {
   type QuantEngineMarketDataClient,
 } from "./modules/market-analysis/python-quant-engine.client";
 import { createMarketDataRouter } from "./modules/market-data/market-data.router";
+import { createStrategyBoardRouter } from "./modules/strategy-board/strategy-board.router";
 
 type AppDependencies = {
   quantEngineClient?: QuantEngineClient;
@@ -52,6 +53,8 @@ type AppDependencies = {
   liveAnalysis?: LiveAnalysisService;
   /** A.7: history database; ``null`` disables it. Tests default to none. */
   historyDb?: HistoryDatabase | null;
+  /** A.8: backtest database read by the Strategy Board (read-only). */
+  backtestDbPath?: string;
 };
 
 export type AppServices = {
@@ -189,6 +192,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.use("/api/v1/market-data", createMarketDataRouter(quantEngineMarketDataClient));
   app.use("/api/v1/iq-option/signals", createIqOptionSignalRouter(quantEngineIqOptionSignalClient));
 
+  app.use("/api/v1/strategy-board", createStrategyBoardRouter(dependencies.backtestDbPath ?? env.BACKTEST_DB_PATH));
   app.use("/api/v1/iq-option/demo/history", createHistoryRouter(historyDb, settlement));
   app.use("/api/v1/iq-option/demo", createIqGatewayRouter(liveAnalysis));
 

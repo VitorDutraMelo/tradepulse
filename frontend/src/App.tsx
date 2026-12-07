@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  ClipboardCheck,
   History,
   LayoutDashboard,
   Pause,
@@ -19,6 +20,7 @@ import ConnectionView from './components/ConnectionView';
 import HistoryView from './components/HistoryView';
 import MarketPanel, { ASSETS, type Slot } from './components/MarketPanel';
 import MetricsView from './components/MetricsView';
+import StrategyBoardView from './components/StrategyBoardView';
 import { getLive, LiveRequestError, type LiveView } from './live';
 import { connectionStatus } from './presentation';
 
@@ -42,10 +44,11 @@ const initial = (symbol: string): Slot => ({
   updated: null,
 });
 
-type Section = 'dashboard' | 'history' | 'metrics' | 'connection';
+type Section = 'dashboard' | 'strategy' | 'history' | 'metrics' | 'connection';
 
 const NAV: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
+  { id: 'strategy', label: 'Estratégia', icon: ClipboardCheck },
   { id: 'history', label: 'Histórico', icon: History },
   { id: 'metrics', label: 'Desempenho', icon: BarChart3 },
   { id: 'connection', label: 'Conexão', icon: PlugZap },
@@ -291,6 +294,7 @@ export default function App() {
             ))}
           </nav>
 
+          {section === 'strategy' && <StrategyBoardView online={online} />}
           {section === 'history' && <HistoryView online={online} />}
           {section === 'metrics' && <MetricsView online={online} />}
           {section === 'connection' && <ConnectionView online={online} />}

@@ -612,3 +612,51 @@ export function ago(iso: string | null | undefined, nowMs: number): string {
   if (minutes < 60) return `há ${minutes} min`;
   return `há ${Math.round(minutes / 60)} h`;
 }
+
+// ------------------------------------------------------------ strategy board
+
+export const STRATEGY_STATUS_VIEW: Record<string, { label: string; tone: Tone; detail: string }> = {
+  VALIDADA: { label: "VALIDADA", tone: "ok", detail: "Todos os critérios pré-registrados atendidos com dados reais (resultado teórico)." },
+  EXPERIMENTAL: { label: "EXPERIMENTAL", tone: "warn", detail: "Há amostra real suficiente, mas pelo menos um critério não foi atendido." },
+  INCONCLUSIVA: { label: "INCONCLUSIVA", tone: "warn", detail: "Dados reais insuficientes para concluir. Não é um resultado positivo." },
+  BLOQUEADA: { label: "BLOQUEADA", tone: "error", detail: "Sem dados reais válidos para avaliar a estratégia." },
+};
+
+export function strategyStatusView(status: string | null | undefined) {
+  return STRATEGY_STATUS_VIEW[status ?? ""] ?? STRATEGY_STATUS_VIEW.BLOQUEADA;
+}
+
+export const VERDICT_LABEL: Record<string, string> = {
+  INSUFICIENTE: "Amostra insuficiente",
+  ESTAVEL: "Estável",
+  INSTAVEL: "Instável",
+  PICO_SUSPEITO: "Pico de parâmetro suspeito",
+};
+
+export const DATABASE_STATE_LABEL: Record<string, string> = {
+  MISSING: "Nenhum banco de backtest encontrado.",
+  NO_REAL_RUN: "Há banco de backtest, mas nenhum backtest com candles reais desta versão.",
+  AVAILABLE: "Último backtest real desta versão.",
+  UNREADABLE: "O banco de backtest não pôde ser lido.",
+};
+
+/** Percentage with one decimal; "—" when absent (never 0% for no data). */
+export function pct(value: number | null | undefined): string {
+  return value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(1)}%`;
+}
+
+export function interval(value: { low: number; high: number } | null | undefined): string {
+  return value ? `${pct(value.low)} – ${pct(value.high)}` : "—";
+}
+
+/** Theoretical stake units, signed, 2 decimals; "—" when absent. */
+export function units(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  const fixed = value.toFixed(2);
+  return value > 0 ? `+${fixed}` : fixed;
+}
+
+/** Drawdown magnitude in theoretical units (no sign); "—" when absent. */
+export function drawdown(value: number | null | undefined): string {
+  return value === null || value === undefined || !Number.isFinite(value) ? "—" : Math.abs(value).toFixed(2);
+}

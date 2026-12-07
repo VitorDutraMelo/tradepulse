@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { M1_TREND_STRATEGY, M5_ENGINE_STRATEGY, type ExtractedAnalysis, type StrategyDefinition } from "../iq-gateway/strategies";
 import type { DatasetCandle } from "./dataset";
 import { toCandleRecord } from "./dataset";
+import type { M5Thresholds } from "./robustness";
 
 /**
  * Runs the Python replay (quant-engine app.backtest.replay_cli) and turns each
@@ -20,6 +21,8 @@ export type ReplayRequest = {
   strategy: "M1" | "M5";
   symbol: string;
   series: Partial<Record<"1m" | "5m" | "15m", DatasetCandle[]>>;
+  /** M5 sensitivity analysis only; omitted = production thresholds. */
+  thresholds?: M5Thresholds;
 };
 
 export function strategyDefinition(strategy: "M1" | "M5"): StrategyDefinition {
@@ -57,6 +60,7 @@ export function runReplay(
     strategy: request.strategy,
     symbol: request.symbol,
     series: Object.fromEntries(Object.entries(request.series).map(([timeframe, candles]) => [timeframe, (candles ?? []).map(toCandleRecord)])),
+    ...(request.thresholds ? { thresholds: request.thresholds } : {}),
   });
 
   return new Promise((resolve, reject) => {

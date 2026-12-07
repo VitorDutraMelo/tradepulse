@@ -7,6 +7,16 @@ import { TIMEFRAME_MS, type DatasetCandle } from "./dataset";
 import { protocolHash, protocolSchema, type Baseline, type Protocol } from "./protocol";
 import { strategyDefinition, type ReplayDecision, type ReplayRequest } from "./replay-runner";
 import { renderReport } from "./report";
+import {
+  blockBootstrap,
+  M5_SENSITIVITY_VARIANTS,
+  riskMetrics,
+  sensitivity,
+  strategyStatus,
+  theoreticalReturns,
+  walkForward,
+  type SensitivityVariant,
+} from "./robustness";
 import { binomialUpperTail, breakEven, holm, minimumSample, seededRandom, twoProportionUpper, wilson } from "./statistics";
 
 /**
@@ -15,7 +25,7 @@ import { binomialUpperTail, breakEven, holm, minimumSample, seededRandom, twoPro
  * are THEORETICAL; nothing here is an executed operation or a profit.
  */
 
-export const RESULT_SCHEMA = "tradepulse.backtest.result/1";
+export const RESULT_SCHEMA = "tradepulse.backtest.result/2";
 
 export type ItemStatus = "NOT_APPLICABLE" | "INVALID" | "END_OF_DATA" | "UNAVAILABLE" | "THEORETICAL_RESULT";
 
@@ -272,6 +282,7 @@ function buildResult(input: {
   protocol: Protocol;
   datasets: StoredDataset[];
   items: EvaluatedItem[];
+  variants: { variant: SensitivityVariant; items: EvaluatedItem[] }[] | null;
   generatedAt: string;
 }) {
   const { protocol, datasets, items } = input;
@@ -289,6 +300,22 @@ function buildResult(input: {
   }
   const holdoutItems = items.filter((item) => item.partition === "HOLDOUT");
   const payouts = [protocol.payout.primary, ...protocol.payout.sensitivity];
+  const hypothesisList = hypotheses(holdout, protocol, { sourceKind, qualityBlocked: qualityReasons.length > 0, minimumSample: minSample });
+  const primaryReturns = (subset: readonly EvaluatedItem[]) => theoreticalReturns(subset, protocol.payout.primary, protocol.drawRule.primaryModel);
+  const walk = walkForward(items, protocol);
+  const sensitivityResult = input.variants ? sensitivity(items, input.variants, protocol) : null;
+  const bootstrap = blockBootstrap(primaryReturns(items), { seed: protocol.randomSeed });
+  const status = strategyStatus({
+    sourceKind,
+    qualityBlocked: qualityReasons.length > 0,
+    qualityReasons,
+    holdoutEvaluated: holdout.strategy.evaluated,
+    minimumSample: minSample,
+    breakEvenConclusion: hypothesisList.find((item) => item.id === "H_BREAK_EVEN")?.conclusion ?? null,
+    walkForward: walk.verdict,
+    sensitivity: sensitivityResult?.verdict ?? null,
+    bootstrap,
+  });
 
   return {
     schema: RESULT_SCHEMA,
@@ -337,7 +364,17 @@ function buildResult(input: {
         allStrategy: expectedValue(all.strategy, payout, drawModel),
       })),
     ),
-    hypotheses: hypotheses(holdout, protocol, { sourceKind, qualityBlocked: qualityReasons.length > 0, minimumSample: minSample }),
+    hypotheses: hypothesisList,
+    robustness: {
+      payout: protocol.payout.primary,
+      drawModel: protocol.drawRule.primaryModel,
+      unit: "THEORETICAL_STAKE_UNITS",
+      risk: { all: riskMetrics(primaryReturns(items)), holdout: riskMetrics(primaryReturns(holdoutItems)) },
+      walkForward: walk,
+      sensitivity: sensitivityResult,
+      bootstrap,
+    },
+    strategyStatus: status,
     profitabilityClaim: {
       allowed: false,
       reasons: [
@@ -355,6 +392,8 @@ export type RunOptions = {
   replay: (request: ReplayRequest) => Promise<ReplayDecision[]>;
   /** A.8.3 lock: backtests on REAL data need an explicit authorisation. */
   authorizeRealBacktest?: boolean;
+  /** M5 only: replay the pre-registered threshold neighbours (default true). */
+  sensitivity?: boolean;
   now?: () => Date;
 };
 
@@ -403,7 +442,19 @@ export async function runBacktest(db: BacktestDatabase, options: RunOptions): Pr
   if (decisions.length === 0) throw new BacktestBlockedError("NO_DECISIONS", "The replay produced no decision.");
 
   const items = evaluateDecisions(decisions, series[decisionTimeframe], TIMEFRAME_MS[decisionTimeframe], protocol);
-  const result = buildResult({ runId, protocol, datasets, items, generatedAt: (options.now ?? (() => new Date()))().toISOString() });
+
+  // Sensitivity: the SAME production function with neighbouring thresholds.
+  // Diagnostic only; the strategy, its version and its decisions are unchanged.
+  let variants: { variant: SensitivityVariant; items: EvaluatedItem[] }[] | null = null;
+  if (protocol.strategy === "M5" && options.sensitivity !== false) {
+    variants = [];
+    for (const variant of M5_SENSITIVITY_VARIANTS) {
+      const variantDecisions = await options.replay({ strategy: protocol.strategy, symbol: datasets[0].symbol, series, thresholds: variant.thresholds });
+      variants.push({ variant, items: evaluateDecisions(variantDecisions, series[decisionTimeframe], TIMEFRAME_MS[decisionTimeframe], protocol) });
+    }
+  }
+
+  const result = buildResult({ runId, protocol, datasets, items, variants, generatedAt: (options.now ?? (() => new Date()))().toISOString() });
   const report = renderReport(result);
 
   transaction(db, () => {

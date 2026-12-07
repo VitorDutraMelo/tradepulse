@@ -2,6 +2,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
 from app.domain.candle import Candle
@@ -33,6 +34,29 @@ EMA200_CONVERGED_MAX_SEED_WEIGHT = 0.01
 RSI_PERIOD = 14
 ADX_PERIOD = 14
 EMA_PERIOD = 200
+
+
+@dataclass(frozen=True, slots=True)
+class M5Thresholds:
+    """Approved M5 candidate limits (rule N.8).
+
+    ``PRODUCTION_THRESHOLDS`` is the only value the live engine uses. Other
+    values exist solely for the backtest sensitivity analysis (A.8): they never
+    change the strategy, its version or a live decision.
+    """
+
+    adx_min: float = 20.0
+    ema200_distance_atr_min: float = 0.20
+    rsi_call_low: float = 55.0
+    rsi_call_high: float = 68.0
+    rsi_put_low: float = 32.0
+    rsi_put_high: float = 45.0
+
+    def to_payload(self) -> dict[str, float]:
+        return asdict(self)
+
+
+PRODUCTION_THRESHOLDS = M5Thresholds()
 
 
 class JsonArgumentParser(argparse.ArgumentParser):
@@ -147,6 +171,7 @@ def evaluate_candidate(
     previous_histogram: float,
     adx14: float,
     atr14: float,
+    thresholds: M5Thresholds = PRODUCTION_THRESHOLDS,
 ) -> tuple[str, list[str]]:
     action, reasons, _ = evaluate_candidate_details(
         close=close,
@@ -158,6 +183,7 @@ def evaluate_candidate(
         previous_histogram=previous_histogram,
         adx14=adx14,
         atr14=atr14,
+        thresholds=thresholds,
     )
     return action, reasons
 
@@ -172,6 +198,7 @@ def evaluate_candidate_details(
     previous_histogram: float,
     adx14: float,
     atr14: float,
+    thresholds: M5Thresholds = PRODUCTION_THRESHOLDS,
 ) -> tuple[str, list[str], list[str]]:
     """Candidate, human reasons and the ids of every failed condition.
 
@@ -179,6 +206,7 @@ def evaluate_candidate_details(
     third element only names, in a stable machine-readable form, which rule
     stopped the candidate so WAIT causes can be counted (A.3).
     """
+    t = thresholds
     reasons: list[str] = []
     failed: list[str] = []
 
@@ -187,21 +215,22 @@ def evaluate_candidate_details(
 
     distance_in_atr = abs(close - ema200) / atr14
 
-    if adx14 < 20:
-        reasons.append(f"ADX 14 is {adx14:.2f}; minimum is 20.00.")
+    if adx14 < t.adx_min:
+        reasons.append(f"ADX 14 is {adx14:.2f}; minimum is {t.adx_min:.2f}.")
         failed.append("ADX_BELOW_MINIMUM")
 
-    if distance_in_atr < 0.20:
+    if distance_in_atr < t.ema200_distance_atr_min:
         reasons.append(
             "Close is too near EMA 200 "
-            f"({distance_in_atr:.3f} ATR; minimum is 0.200 ATR)."
+            f"({distance_in_atr:.3f} ATR; minimum is {t.ema200_distance_atr_min:.3f} ATR)."
         )
         failed.append("EMA200_DISTANCE_BELOW_MINIMUM")
 
     if close > ema200:
-        if not 55 <= rsi14 <= 68:
+        if not t.rsi_call_low <= rsi14 <= t.rsi_call_high:
             reasons.append(
-                f"RSI 14 is {rsi14:.2f}; CALL requires 55.00 to 68.00."
+                f"RSI 14 is {rsi14:.2f}; CALL requires "
+                f"{t.rsi_call_low:.2f} to {t.rsi_call_high:.2f}."
             )
             failed.append("RSI_OUTSIDE_CALL_RANGE")
 
@@ -233,9 +262,10 @@ def evaluate_candidate_details(
         ], []
 
     if close < ema200:
-        if not 32 <= rsi14 <= 45:
+        if not t.rsi_put_low <= rsi14 <= t.rsi_put_high:
             reasons.append(
-                f"RSI 14 is {rsi14:.2f}; PUT requires 32.00 to 45.00."
+                f"RSI 14 is {rsi14:.2f}; PUT requires "
+                f"{t.rsi_put_low:.2f} to {t.rsi_put_high:.2f}."
             )
             failed.append("RSI_OUTSIDE_PUT_RANGE")
 
@@ -324,6 +354,8 @@ def get_iq_option_demo_m5_signal(
     symbol: str,
     provider: IqOptionMarketDataProvider | None = None,
     now: Callable[[], datetime] | None = None,
+    *,
+    thresholds: M5Thresholds = PRODUCTION_THRESHOLDS,
 ) -> dict[str, object]:
     resolved_now = now or now_utc
     normalized_symbol = normalize_symbol(symbol)
@@ -425,6 +457,7 @@ def get_iq_option_demo_m5_signal(
             previous_histogram=float(previous_histogram),
             adx14=float(adx14),
             atr14=float(atr14),
+            thresholds=thresholds,
         )
 
         if candidate_action == "WAIT":

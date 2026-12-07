@@ -67,6 +67,41 @@ export function renderReport(result: BacktestResult): string {
     );
   }
 
+  const r = result.robustness;
+  const units = (value: number | null | undefined) => number(value, 2);
+  lines.push("", `## Estado da estratégia: **${result.strategyStatus.status}**`, "");
+  for (const reason of result.strategyStatus.reasons) lines.push(`- ${reason}`);
+
+  lines.push("", `## Risco teórico (payout ${r.payout}, empate ${r.drawModel}, unidades de stake teóricas)`, "", "| Recorte | Avaliados | Acumulado | Valor esperado | Drawdown máximo | Maior sequência desfavorável |", "|---|---|---|---|---|---|");
+  for (const [label, risk] of [["Total", r.risk.all], ["Período de teste", r.risk.holdout]] as const) {
+    lines.push(`| ${label} | ${risk.evaluated} | ${units(risk.cumulativeUnits)} | ${number(risk.expectedValuePerDecision)} | ${units(risk.maxDrawdownUnits)} | ${risk.longestLosingStreak ?? "—"} |`);
+  }
+
+  lines.push("", "## Bootstrap em blocos (risco e drawdown)", "");
+  if (r.bootstrap.status === "COMPUTED") {
+    const b = r.bootstrap;
+    lines.push(`- Blocos móveis de ${b.blockLength}, ${b.iterations} reamostragens, semente ${b.seed}, n = ${b.evaluated}`);
+    lines.push(`- Acumulado: p5 ${units(b.finalUnits.p05)} · mediana ${units(b.finalUnits.p50)} · p95 ${units(b.finalUnits.p95)} · P(acumulado < 0) ${percent(b.probabilityFinalBelowZero)}`);
+    lines.push(`- Drawdown máximo: mediana ${units(b.maxDrawdownUnits.p50)} · p95 ${units(b.maxDrawdownUnits.p95)} · p99 ${units(b.maxDrawdownUnits.p99)}`);
+  } else {
+    lines.push(`- Amostra insuficiente: ${r.bootstrap.evaluated} avaliados (mínimo ${r.bootstrap.required}).`);
+  }
+
+  lines.push("", `## Walk-forward: **${r.walkForward.verdict}**`, "", r.walkForward.note, "", "| Janela | De | Até | Avaliados | Taxa | IC 95% | Valor esperado | Suficiente |", "|---|---|---|---|---|---|---|---|");
+  for (const window of r.walkForward.windows) {
+    const s = window.summary;
+    lines.push(`| ${window.index + 1} | ${window.from} | ${window.to} | ${s.evaluated} | ${percent(s.rate)} | ${s.wilson95 ? `${percent(s.wilson95.low)}–${percent(s.wilson95.high)}` : "—"} | ${number(window.expectedValue)} | ${window.sufficient ? "sim" : "não"} |`);
+  }
+
+  lines.push("", `## Sensibilidade dos limites: **${r.sensitivity?.verdict ?? "não calculada"}**`, "");
+  if (r.sensitivity) {
+    lines.push(r.sensitivity.note, "", "| Variante | Candidatos | Avaliados | Taxa | IC 95% | Valor esperado |", "|---|---|---|---|---|---|");
+    for (const row of r.sensitivity.rows) {
+      const s = row.summary;
+      lines.push(`| ${row.production ? `**${row.label}**` : row.label} | ${s.candidates} | ${s.evaluated} | ${percent(s.rate)} | ${s.wilson95 ? `${percent(s.wilson95.low)}–${percent(s.wilson95.high)}` : "—"} | ${number(row.expectedValue)} |`);
+    }
+  }
+
   lines.push("", "---", "", result.dataNotice, "");
   return lines.join("\n");
 }

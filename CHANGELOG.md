@@ -2,6 +2,23 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Datas em UTC.
 
+## [A.8 — Strategy Board e robustez] — 2026-12-07
+
+### Adicionado
+- Walk-forward (5 janelas), sensibilidade dos limites (6 vizinhos, só desenvolvimento), bootstrap em blocos móveis
+  (risco e drawdown) e estado da estratégia `VALIDADA/EXPERIMENTAL/INCONCLUSIVA/BLOQUEADA` no resultado do backtest
+  (`tradepulse.backtest.result/2`) e no relatório.
+- `GET /api/v1/strategy-board` e tela **Estratégia**: regras e versão, período e qualidade dos candles, candidatos,
+  avaliados, indisponíveis, excluídos, favoráveis/desfavoráveis/empates, IC 95%, risco, drawdown, walk-forward e
+  sensibilidade. Somente backtests REAL da mesma versão.
+
+### Alterado
+- M5: limites aprovados em `M5Thresholds`/`PRODUCTION_THRESHOLDS` (mesmos valores e textos; ao vivo inalterado);
+  o replay aceita variantes **somente** para a sensibilidade.
+
+### Não executado
+- Coleta e backtest reais: nenhuma pasta do computador do proprietário disponível por Remote Control.
+
 ## [Conexão persistente + A.8.3 preparado] — 2026-12-01
 
 ### Adicionado
